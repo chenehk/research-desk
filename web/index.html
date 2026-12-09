@@ -108,7 +108,7 @@ header h1{margin:0;font-size:20px;font-weight:600}
 .chatmd a{color:var(--blue)}
 .ctools{display:flex;gap:2px;align-items:center}.ctools button{border:0;background:transparent;color:#5B6470;border-radius:6px;min-width:28px;height:28px;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .ctools button:hover{background:#EEF0F3;color:#1F242B}.ctools svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.chathead .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.chathead .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.chathead .top>div:first-child{min-width:0;flex:1}.ctools{flex:none}
 #focus{position:fixed;inset:0;z-index:40;background:rgba(20,23,28,.35);display:flex;justify-content:center;padding:24px}
 #focus>section{width:min(980px,100%);height:100%;display:flex;flex-direction:column;--readw:780px}
 #focus .msgs{padding:24px 32px}#focus .ag{margin:0 auto;width:100%}#focus .me{max-width:640px}
@@ -799,17 +799,27 @@ function chatPills(key) {
   const offered = (k) => !k.startsWith('orch:') && !tabs.includes(k) && k !== key;
   const pill = (k, cls, label, closable = true) => `<button class="pill ${cls} ${k === key ? 'on' : ''} ${offered(k) ? 'offer' : ''}" title="${esc(label)}" onclick="setChat('${k}')"><span class="pname">${offered(k) ? '+ ' : ''}${esc(label)}</span>${un(k)}${closable && !offered(k) ? `<span class="tabx" title="Close" onclick="closeTab('${k}',event)">×</span>` : ''}</button>`;
   const groups = []; keys.forEach((k) => { const g = groupOf(k); if (!groups.includes(g)) groups.push(g); });
+  const rowOf = {};
   const rows = groups.map((g) => {
     const r = g ? itemById(g) : null, rk = g ? `rq:${S.proj}:${g}` : null;
     const workers = keys.filter((k) => k.startsWith('work:') && groupOf(k) === g);
     const head = r ? pill(rk, r.type === 'op' ? 'lv-op' : 'lv-rq', itemName(r)) : '<span class="tablab">other</span>';
-    return `<div class="tabrow">${head}${workers.map((k) => { const w = (S.P.works || []).find((x) => x.id === k.split(':')[2]); return pill(k, 'lv-work', w ? workName(w) : k.split(':')[2]); }).join('')}</div>`;
+    return rowOf[g] = `<div class="tabrow">${head}${workers.map((k) => { const w = (S.P.works || []).find((x) => x.id === k.split(':')[2]); return pill(k, 'lv-work', w ? workName(w) : k.split(':')[2]); }).join('')}</div>`;
   });
-  const lv = key.startsWith('orch:') ? 'lv-orch' : key.startsWith('work:') ? 'lv-work' : (itemById(key.split(':')[2]) || {}).type === 'op' ? 'lv-op' : 'lv-rq';
-  const others = keys.filter((k) => k !== key && (S.unread || {})[k]).length;
-  const cur = `<div class="tabrow">${pill(key, lv, chatLabel(key), false)}${key.startsWith('orch:') ? '' : `<button class="ghost cardbtn" title="Show its card on the left" onclick="showCard('${key}')">show card</button>`}<button class="ghost cardbtn" title="${S.tabsOpen ? 'Hide' : 'Show'} all open chats" onclick="S.tabsOpen=!S.tabsOpen;rerenderChats()">${S.tabsOpen ? 'hide chats' : 'all chats'}${others ? NEW : ''}</button></div>`;
-  if (!S.tabsOpen) return `<div class="tabrows">${cur}</div>`;
-  return `<div class="tabrows">${cur}<div class="tabsall"><div class="tabrow">${pill('orch:' + S.proj, 'lv-orch', 'Orchestrator', false)}</div>${rows.join('')}</div></div>`;
+  // Folded: only the current chat's line (orchestrator, or its RQ/Op with its open workers). Unfolded: every line.
+  const orchRow = `<div class="tabrow">${pill('orch:' + S.proj, 'lv-orch', 'Orchestrator', false)}</div>`;
+  if (S.tabsOpen) return `<div class="tabrows">${orchRow}${rows.join('')}</div>`;
+  return `<div class="tabrows">${key.startsWith('orch:') ? orchRow : rowOf[groupOf(key)] || orchRow}</div>`;
+}
+function chatHeadIcons(key) {
+  // Icons beside A− A+: show this chat's card on the left; unfold every open chat line (dot = unread elsewhere).
+  if (!S.proj || !/^(orch|rq|work):/.test(key)) return '';
+  const tabs = chatTabs(), g = (k) => { const p = k.split(':'); if (p[0] === 'rq') return p[2]; const r = rqOfWork(p[2]); return r ? r.id : ''; };
+  const mine = key.startsWith('orch:') ? null : g(key);
+  const hidden = tabs.filter((k) => k !== key && (key.startsWith('orch:') || g(k) !== mine) && (S.unread || {})[k]).length || (!key.startsWith('orch:') && (S.unread || {})['orch:' + S.proj]);
+  const card = key.startsWith('orch:') ? '' : `<button title="Show its card on the left" aria-label="Show card" onclick="showCard('${key}')"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 6.5h6M5 9.5h4"/></svg></button>`;
+  const all = `<button title="${S.tabsOpen ? 'Show only this chat line' : 'Show all open chats'}" aria-label="All chats" onclick="S.tabsOpen=!S.tabsOpen;rerenderChats()" style="position:relative"><svg viewBox="0 0 16 16"><path d="${S.tabsOpen ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}"/></svg>${!S.tabsOpen && hidden ? '<span class="newdot" style="position:absolute;top:1px;right:1px;margin:0"></span>' : ''}</button>`;
+  return card + all;
 }
 function chatLabel(k) {
   const p = k.split(':');
@@ -841,8 +851,8 @@ function renderChat(el, key, withPills) {
   const keep = prev && el.dataset.key === key ? { top: prev.scrollTop, bottom: S.stick[key] !== false } : null;
   const foc = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
   el.dataset.key = key;
-  const tools = `<div class="ctools"><button title="Smaller text" aria-label="Smaller text" onclick="chatSize(-1)">A−</button><button title="Larger text" aria-label="Larger text" onclick="chatSize(1)">A+</button>${S.focus === key ? `<button title="Exit focus (Esc)" aria-label="Exit focus" onclick="focusChat(null)"><svg viewBox="0 0 16 16"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg></button>` : `<button title="Focus: read this chat full screen" aria-label="Focus chat" onclick="focusChat('${key}')"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>`}</div>`;
-  el.innerHTML = `<div class="chathead" title="${spec.where ? 'runs ' + (spec.where === 'local' ? 'on this Mac' : 'on ' + esc(spec.where)) + ' in ' + esc(spec.cwd || '') : ''}"><div class="top">${withPills ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
+  const tools = `<div class="ctools">${withPills ? chatHeadIcons(key) : ''}<button title="Smaller text" aria-label="Smaller text" onclick="chatSize(-1)">A−</button><button title="Larger text" aria-label="Larger text" onclick="chatSize(1)">A+</button>${S.focus === key ? `<button title="Exit focus (Esc)" aria-label="Exit focus" onclick="focusChat(null)"><svg viewBox="0 0 16 16"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg></button>` : `<button title="Focus: read this chat full screen" aria-label="Focus chat" onclick="focusChat('${key}')"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>`}</div>`;
+  el.innerHTML = `<div class="chathead" title="${spec.where ? 'runs ' + (spec.where === 'local' ? 'on this Mac' : 'on ' + esc(spec.where)) + ' in ' + esc(spec.cwd || '') : ''}"><div class="top">${withPills ? `<div>${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
       ${c.busy ? '<div class="hint"><b>working…</b></div>' : ''}</div>
     <div class="msgs">${c.messages.map(msgHTML).join('')}${c.partial && c.partial.text ? `<div class="ag" style="opacity:.75"><div class="chatmd">${md(c.partial.text, null, true)}</div></div>` : ''}${!c.messages.length ? `<div class="hint">No messages yet.</div>` : ''}</div>
     <div class="composer"><div class="grip" title="Drag up or down to resize the message box" onmousedown="startGrip(event)"></div>${att.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#FFF7D6;border:1px solid #F2D675;border-radius:6px;padding:5px 8px"><span class="mono" style="font-size:11px">${esc(a.label)}</span><button aria-label="Remove attachment" onclick="S.attach['${key}'].splice(${i},1);rerenderChats()" style="border:0;background:transparent">×</button></div>`).join('')}

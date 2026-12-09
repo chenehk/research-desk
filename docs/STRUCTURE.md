@@ -58,9 +58,10 @@ Page tabs:
 - **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.
 - **Paper**, **Log**.
 
-Chat header (one line): `[current chat] [show card] [all chats •]`
-- **show card** opens that RQ/Op or work card on the left. **all chats** unfolds the rows of open chats
-  (orchestrator · one row per RQ/Op with its workers).
+Chat header: the current chat's line (its RQ/Op + open workers, or the orchestrator), then icons
+`▭ card · ⌄ all chats · A− A+ · focus`
+- **card** opens that RQ/Op or work card on the left. **⌄** unfolds every line of open chats
+  (orchestrator · one row per RQ/Op with its workers); a dot on it = unread in a hidden line.
 
 ### Project repo (`<github-user>/rd-<p>`)
 
