@@ -1,0 +1,1516 @@
+"""Research Desk backend: projects on disk, clusters over SSH, agents as resumable Claude Code sessions.
+
+Nothing here runs anything heavy on a cluster login node: every remote command is a quick query
+(squeue, sacct, accounts, git show) or a `claude -p --resume` turn that exits when it answers.
+"""
+import json, os, re, shlex, subprocess, threading, time, uuid
+from datetime import datetime
+
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECTS = os.path.join(APP, "projects")
+LOCAL = os.path.join(APP, "local")
+CHATS = os.path.join(LOCAL, "chats")
+CACHE = os.path.join(LOCAL, "cache")
+CONFIG = os.path.join(APP, "config")
+AGENTS_DIR = os.path.join(APP, "agents")
+for d in (LOCAL, CHATS, CACHE):
+    os.makedirs(d, exist_ok=True)
+
+_lock = threading.RLock()
+
+
+def now():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def rjson(path, default=None):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def wjson(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f, indent=1, default=str)
+    os.replace(tmp, path)
+
+
+def site():
+    """Personal details (config/site.json, git-ignored): GitHub owner, espnet origin, cluster paths."""
+    return rjson(os.path.join(CONFIG, "site.json"), {}) or {}
+
+
+def settings():
+    s = rjson(os.path.join(LOCAL, "settings.json"), {}) or {}
+    s.setdefault("autowake_workers", True)
+    s.setdefault("poll_seconds", 120)
+    return s
+
+
+# ---------------------------------------------------------------- ssh
+
+def clusters_cfg():
+    return rjson(os.path.join(CONFIG, "clusters.json"), {}).get("clusters", {})
+
+
+def master_ok(host):
+    r = subprocess.run(["ssh", "-O", "check", host], capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def ssh(host, cmd, timeout=60, inp=None):
+    """Run a quick command over the shared connection. Never opens a new login (BatchMode)."""
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, cmd],
+                           capture_output=True, text=True, timeout=timeout, input=inp)
+        return r.returncode, r.stdout, r.stderr
+    except subprocess.TimeoutExpired:
+        return 124, "", "timed out"
+
+
+
+LOGINS = {}  # cluster id -> {"state": "waiting"|"ok"|"timeout", "t": ...}
+
+
+def open_login(cid):
+    """Open a Terminal window running `ssh -fN <host>`: the user answers password/Duo there, ssh then
+    leaves the shared connection running in the background (ControlPersist) and the window ends.
+    A thread waits for the connection and refreshes cluster state."""
+    c = clusters_cfg().get(cid)
+    if not c or c.get("disabled"):
+        raise ValueError(f"no enabled cluster {cid}")
+    host = c["host"]
+    if master_ok(host):
+        LOGINS[cid] = {"state": "ok", "t": now()}
+        if c.get("gateway"):
+            LOGINS[cid]["gateway"] = start_gateway(cid)
+            threading.Thread(target=poll_all, daemon=True).start()
+        return LOGINS[cid]
+    sh = (f"clear; printf '\\033]0;Research Desk: log in to {c.get('name', cid)}\\007'; "
+          f"echo 'Research Desk: logging in to {c.get('name', cid)} ({host}). Answer the prompts below.'; "
+          f"ssh -fN {host} && echo && echo 'Connected. You can close this window.'; exit")
+    osa = ('tell application "Terminal"\nactivate\ndo script "%s"\nend tell'
+           % sh.replace("\\", "\\\\").replace('"', '\\"'))
+    subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, timeout=20)
+    LOGINS[cid] = {"state": "waiting", "t": now()}
+
+    def wait():
+        for _ in range(150):  # up to 5 minutes
+            time.sleep(2)
+            if master_ok(host):
+                LOGINS[cid] = {"state": "ok", "t": now()}
+                try:
+                    if c.get("gateway"):
+                        start_gateway(cid)
+                    poll_all()
+                except Exception:
+                    pass
+                return
+        LOGINS[cid] = {"state": "timeout", "t": now()}
+    threading.Thread(target=wait, daemon=True).start()
+    return LOGINS[cid]
+
+
+# ---------------------------------------------------------------- gateway session (Babel)
+#
+# A cluster with a "gateway" entry in clusters.json (Babel) gets one held job while the user is logged
+# in: `sbatch <gateway args> --wrap 'sleep ...'`. Workers there run inside it (srun --jobid --overlap),
+# so they see /data and the job's GPU. It starts when the user logs in (standing approval, 2026-12-09);
+# when it ends (time limit, preemption) or the login drops, the cluster shows "log in needed" again.
+
+GATEWAY = os.path.join(LOCAL, "gateway.json")
+
+
+def gateway_state():
+    return rjson(GATEWAY, {}) or {}
+
+
+def _gw_set(cid, **kw):
+    with _lock:
+        g = gateway_state()
+        g[cid] = {**(g.get(cid) or {}), **kw, "t": now()}
+        wjson(GATEWAY, g)
+        return g[cid]
+
+
+def start_gateway(cid):
+    c = clusters_cfg().get(cid) or {}
+    gw = c.get("gateway") or {}
+    if not gw.get("sbatch"):
+        return None
+    host = c["host"]
+    rc, out, err = ssh(host, "squeue --me -h -n desk-gateway -o '%i|%T'")
+    for line in out.splitlines():
+        jid, st = (line.split("|") + [""])[:2]
+        if st in ("RUNNING", "PENDING", "CONFIGURING"):
+            return _gw_set(cid, job=jid, state=st.lower(), wanted=True)
+    tlim = re.search(r"--time=(\S+)", gw["sbatch"])
+    rc, out, err = ssh(host, f"sbatch --parsable {gw['sbatch']} --wrap 'sleep infinity'", timeout=60)
+    jid = out.strip().split(";")[0]
+    if rc != 0 or not jid.isdigit():
+        return _gw_set(cid, state="failed", note=(err or out).strip()[:200], wanted=False)
+    return _gw_set(cid, job=jid, state="pending", wanted=True, limit=tlim.group(1) if tlim else "")
+
+
+def check_gateways(state):
+    """Each poll: follow the gateway job. When it is gone, say so (the page shows 'log in needed')."""
+    for cid, c in clusters_cfg().items():
+        if not c.get("gateway"):
+            continue
+        g = gateway_state().get(cid) or {}
+        cst = state.get(cid) or {}
+        if cst.get("state") == "disconnected" and g.get("state") in ("running", "pending"):
+            _gw_set(cid, state="logged-off", wanted=False)
+            notify("Research Desk", f"{c.get('name', cid)}: you are logged off. Log in again to start a session.")
+            continue
+        if cst.get("state") != "connected" or not g.get("job") or g.get("state") not in ("running", "pending"):
+            continue
+        j = next((x for x in cst.get("jobs") or [] if x["id"] == g["job"]), None)
+        if j:
+            if j["state"].lower() != g["state"]:
+                _gw_set(cid, state=j["state"].lower(), node=j.get("reason") if j["state"] == "RUNNING" else "")
+        else:
+            _gw_set(cid, state="expired", wanted=False)
+            notify("Research Desk", f"{c.get('name', cid)}: the session job ended. Log in again to start a new one.")
+
+
+def gateway_job(cid):
+    g = gateway_state().get(cid) or {}
+    return g.get("job") if g.get("state") == "running" else None
+
+
+def open_terminal(cid):
+    """Open a Terminal window with a shell on the cluster over the existing shared connection
+    (no password, no Duo). Refuses when not connected rather than starting a new login."""
+    c = clusters_cfg().get(cid)
+    if not c or c.get("disabled"):
+        raise ValueError(f"no enabled cluster {cid}")
+    host, name = c["host"], c.get("name", cid)
+    if not master_ok(host):
+        raise ValueError(f"{name} is not connected: log in first")
+    warn = "Login node: light commands only." if cid == "babel" else "Login node: keep it under 30 min CPU; heavy work goes through sbatch."
+    sh = (f"clear; printf '\\033]0;{name} (shared connection)\\007'; echo '{name}: {warn}'; "
+          f"ssh -o BatchMode=yes {host}; exit")
+    osa = ('tell application "Terminal"\nactivate\ndo script "%s"\nend tell'
+           % sh.replace("\\", "\\\\").replace('"', '\\"'))
+    subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, timeout=20)
+    return {"ok": True}
+
+
+def close_login(cid):
+    c = clusters_cfg().get(cid) or {}
+    if c.get("host"):
+        subprocess.run(["ssh", "-O", "exit", c["host"]], capture_output=True, text=True)
+    LOGINS.pop(cid, None)
+    return poll_all()
+
+# ---------------------------------------------------------------- clusters
+
+CLUSTER_STATE = os.path.join(CACHE, "clusters.json")
+TRACK = os.path.join(LOCAL, "tracked_jobs.json")
+EVENTS = os.path.join(LOCAL, "events.jsonl")
+COMPUTE_WATCH = os.path.join(CONFIG, "compute_watch.json")  # compute agent edits it; git-ignored
+UNREAD = os.path.join(LOCAL, "unread.json")
+
+
+GPUQ = site().get("gpuq") or {}  # cluster -> command printing the GPU hold queue as JSON (compute agent's gpuq)
+
+
+def poll_cluster(cid, c):
+    st = {"id": cid, "name": c.get("name", cid), "hw": c.get("hw", ""), "t": now()}
+    if c.get("disabled"):
+        st.update(state="disabled", note=c["disabled"])
+        return st
+    host = c["host"]
+    if not master_ok(host):
+        st.update(state="disconnected", note=f"run `ssh {host}` once to log in")
+        return st
+    st["state"] = "connected"
+    rc, out, err = ssh(host, "squeue --me -h -o '%i|%j|%P|%T|%M|%l|%b|%R|%S'")
+    if rc != 0 or err.strip():
+        # squeue failed (ssh hiccup, slurmctld timeout): an empty list would look like every job ended.
+        # Keep the last good list and mark the cluster stale, so job-end checks skip it this round.
+        prev = (rjson(CLUSTER_STATE, {}) or {}).get(cid) or {}
+        st.update(state="stale", jobs=prev.get("jobs") or [], note=f"squeue failed ({rc}): {(err or out).strip()[:160]}")
+        if prev.get("gpuq"):
+            st["gpuq"] = prev["gpuq"]
+        return st
+    jobs = []
+    for line in out.splitlines():
+        p = line.split("|")
+        if len(p) >= 9:
+            jobs.append({"id": p[0], "name": p[1], "partition": p[2], "state": p[3], "elapsed": p[4],
+                         "limit": p[5], "gres": p[6], "reason": p[7], "start": p[8]})
+    st["jobs"] = jobs
+    if cid in GPUQ:
+        rc, out, err = ssh(host, GPUQ[cid], timeout=30)
+        try:
+            st["gpuq"] = json.loads(out.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            st["gpuq"] = {"error": (err or out).strip()[:200] or f"gpuq json failed ({rc})"}
+    return st
+
+
+def poll_all():
+    out = {}
+    for cid, c in clusters_cfg().items():
+        try:
+            out[cid] = poll_cluster(cid, c)
+        except Exception as e:  # keep polling the others
+            out[cid] = {"id": cid, "name": c.get("name", cid), "state": "error", "note": str(e)[:200]}
+    g = gateway_state()
+    for cid in out:
+        if cid in g:
+            out[cid]["gateway"] = g[cid]
+    wjson(CLUSTER_STATE, out)
+    check_gateways(out)
+    check_tracked(out)
+    check_approvals()
+    return out
+
+
+def tracked_jobs():
+    """Slurm jobs named in works' job lists that are not marked done: (project, work, cluster, id)."""
+    res = []
+    for p in list_projects():
+        for w in load_works(p["name"]):
+            for j in w.get("jobs") or []:
+                if not isinstance(j, dict):
+                    continue
+                sid = str(j.get("slurm_id") or "")
+                if sid and j.get("state") not in ("done", "failed", "cancelled", "obsolete"):
+                    res.append((p["name"], w["id"], j.get("cluster", "delta"), sid, j.get("name", "")))
+    return res
+
+
+def check_tracked(state):
+    """A tracked job that has left the queue has ended: look up how, log it, wake its worker."""
+    seen = rjson(TRACK, {}) or {}
+    for proj, wid, cid, sid, name in tracked_jobs():
+        cst = state.get(cid) or {}
+        if cst.get("state") != "connected":
+            continue
+        key = f"{cid}:{sid}"
+        inq = any(j["id"] == sid for j in cst.get("jobs") or [])
+        if inq:
+            seen[key] = "queued"
+            continue
+        if seen.get(key) in ("ended",):
+            continue
+        if seen.get(key) != "queued":  # never saw it queued in this app: record silently once
+            seen[key] = "ended"
+            continue
+        host = clusters_cfg()[cid]["host"]
+        rc, out, err = ssh(host, f"sacct -j {sid} -X -n -P -o State,ExitCode,Elapsed")
+        how = (out.strip().splitlines() or [""])[0]
+        if rc != 0 or not how or how.split("|")[0] in ("UNKNOWN", "PENDING", "RUNNING", "REQUEUED", "CONFIGURING", "RESIZING", "SUSPENDED"):
+            continue  # not clearly ended (sacct unsure or the job is still alive): stay 'queued', ask again next poll
+        seen[key] = "ended"
+        ev = {"t": now(), "project": proj, "work": wid, "cluster": cid, "job": sid, "name": name, "sacct": how}
+        with open(EVENTS, "a") as f:
+            f.write(json.dumps(ev) + "\n")
+        sync_after_work(proj, wid, f"job {sid} ended ({how.split('|')[0]})")
+        if settings()["autowake_workers"]:
+            agent_send(f"work:{proj}:{wid}",
+                       f"[runner] Slurm job {sid} ({name}) on {cid} has ended: {how}. Check its output, update "
+                       f"report.md and results.json if this changes them, and tell me what happened in two lines.",
+                       auto=True)
+    check_compute_watch(state, seen)
+    wjson(TRACK, seen)
+
+
+def check_compute_watch(state, seen):
+    """Jobs the compute agent asked to hear about (config/compute_watch.json: a list of
+    {cluster, job, why, log?}). When one leaves the queue: sacct it, log it, wake the compute chat once."""
+    for e in rjson(COMPUTE_WATCH, []) or []:
+        cid, sid, why = e.get("cluster", ""), str(e.get("job") or ""), e.get("why", "")
+        cst = state.get(cid) or {}
+        key = f"compute:{cid}:{sid}"
+        if not sid or seen.get(key) == "ended" or cst.get("state") != "connected":
+            continue
+        if any(j["id"] == sid or j["id"].startswith(sid + "_") for j in cst.get("jobs") or []):
+            seen[key] = "queued"
+            continue
+        host = clusters_cfg()[cid]["host"]
+        rc, out, err = ssh(host, f"sacct -j {shlex.quote(sid)} -X -n -P -o State,ExitCode,Elapsed")
+        how = (out.strip().splitlines() or [""])[0]
+        if rc != 0 or not how or how.split("|")[0] in ("PENDING", "RUNNING", "REQUEUED", "CONFIGURING"):
+            continue  # sacct not sure yet: ask again next poll
+        seen[key] = "ended"
+        with open(EVENTS, "a") as f:
+            f.write(json.dumps({"t": now(), "agent": "compute", "cluster": cid, "job": sid, "name": why, "sacct": how}) + "\n")
+        agent_send("compute", f"[runner] job {sid} ({why}) on {cid} ended: {how}. Read its logs"
+                              + (f" ({e['log']})" if e.get("log") else "") + " and report in two lines.", auto=True)
+
+
+APPROVALS = os.path.join(CONFIG, "approvals.json")  # written by the compute agent; git-ignored
+APPROVALS_SEEN = os.path.join(LOCAL, "approvals_seen.json")
+
+
+def _approvals_load():
+    d = rjson(APPROVALS, [])
+    return (d.get("requests") if isinstance(d, dict) else d) or []
+
+
+def approvals():
+    return _approvals_load()
+
+
+def decide_approval(rid, decision, reason=""):
+    """The user's Approve/Reject from the page. Recorded in approvals.json and posted to the compute chat as
+    the user's own message (compute only acts on a yes from the user in its chat)."""
+    if decision not in ("approve", "reject"):
+        raise ValueError("decision must be approve or reject")
+    with _lock:
+        raw = rjson(APPROVALS, [])
+        reqs = (raw.get("requests") if isinstance(raw, dict) else raw) or []
+        r = next((x for x in reqs if str(x.get("id")) == str(rid)), None)
+        if not r:
+            raise ValueError(f"no request {rid}")
+        if r.get("status") != "pending":
+            raise ValueError(f"request {rid} is already {r.get('status')}")
+        r["status"] = "approved" if decision == "approve" else "rejected"
+        r["decided_t"] = now()
+        if reason:
+            r["reason"] = reason
+        wjson(APPROVALS, raw if isinstance(raw, dict) else reqs)
+    summary = r.get("why") or r.get("command", "")[:80]
+    text = (f"Approve {rid}: {summary}" if decision == "approve"
+            else f"Reject {rid}: {reason or 'no reason given'}")
+    agent_send("compute", text)  # a normal user message: not auto, not from an agent
+    return r
+
+
+def check_approvals():
+    seen = set(rjson(APPROVALS_SEEN, []) or [])
+    new = [r for r in _approvals_load() if r.get("status") == "pending" and str(r.get("id")) not in seen]
+    for r in new:
+        notify("Research Desk · job needs your OK", f"{r.get('cluster', '')} · {r.get('why', r.get('id'))}")
+        seen.add(str(r.get("id")))
+    if new:
+        wjson(APPROVALS_SEEN, sorted(seen))
+
+
+def unread():
+    return rjson(UNREAD, {}) or {}
+
+
+def _mark_unread(key, on):
+    with _lock:
+        u = unread()
+        if bool(u.get(key)) == on:
+            return
+        if on:
+            u[key] = now()
+        else:
+            u.pop(key, None)
+        wjson(UNREAD, u)
+
+
+def notify(title, text):
+    """macOS notification; quiet no-op elsewhere."""
+    try:
+        subprocess.Popen(["osascript", "-e", f"display notification {json.dumps(text[:200])} with title {json.dumps(title)}"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def poller():
+    while True:
+        try:
+            poll_all()
+        except Exception as e:
+            print("poll error:", e, flush=True)
+        try:
+            sync_all()
+        except Exception as e:
+            print("sync error:", e, flush=True)
+        time.sleep(settings()["poll_seconds"])
+
+
+# ---------------------------------------------------------------- projects
+
+def list_projects():
+    out = []
+    for name in sorted(os.listdir(PROJECTS)):
+        pj = rjson(os.path.join(PROJECTS, name, "project.json"))
+        if pj:
+            out.append(pj)
+    return out
+
+
+FIG_RE = re.compile(r"!\[([^\]]*)\]\((figs/[^)\s]+)\)")
+
+
+def load_works(proj):
+    base = os.path.join(PROJECTS, proj, "works")
+    works = []
+    for wid in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        w = rjson(os.path.join(base, wid, "work.json"))
+        if w:
+            works.append(w)
+    return works
+
+
+def work_detail(proj, wid):
+    d = os.path.join(PROJECTS, proj, "works", wid)
+    w = rjson(os.path.join(d, "work.json"), {})
+    res = rjson(os.path.join(d, "results.json"), {}) or {}
+    report = ""
+    if os.path.exists(os.path.join(d, "report.md")):
+        report = open(os.path.join(d, "report.md")).read()
+
+        def _inc(m):  # Quarto `{{< include tables/x.md >}}` from the old runner: inline the file if it is here
+            f = os.path.normpath(os.path.join(d, m.group(1)))
+            return open(f).read() if f.startswith(d + os.sep) and os.path.isfile(f) else m.group(0)
+        report = re.sub(r"\{\{<\s*include\s+(\S+?)\s*>\}\}", _inc, report)
+    figs = []
+    seen = set()
+    for cap, path in FIG_RE.findall(report):
+        p = path.replace(".pdf", ".png")
+        if os.path.exists(os.path.join(d, p)) and p not in seen:
+            seen.add(p)
+            figs.append({"path": p, "caption": cap})
+    if os.path.isdir(os.path.join(d, "figs")):
+        for f in sorted(os.listdir(os.path.join(d, "figs"))):
+            p = "figs/" + f
+            if f.endswith(".png") and p not in seen:
+                figs.append({"path": p, "caption": ""})
+    runner = ""
+    if os.path.exists(os.path.join(d, "runner_report.md")):
+        runner = open(os.path.join(d, "runner_report.md")).read()[-6000:]
+    return {**w, "report": report, "runner_report": runner, "tables": res.get("tables") or {},
+            "metrics": res.get("metrics") or {}, "figures": figs,
+            "summary": res.get("summary") or {}, "artifact": res.get("artifact") or None}
+
+
+def project_detail(proj):
+    base = os.path.join(PROJECTS, proj)
+    pj = rjson(os.path.join(base, "project.json"), {})
+    works = []
+    for w in load_works(proj):
+        d = os.path.join(base, "works", w["id"])
+        res = rjson(os.path.join(d, "results.json"), {}) or {}
+        nfig = len([f for f in os.listdir(os.path.join(d, "figs")) if f.endswith(".png")]) if os.path.isdir(os.path.join(d, "figs")) else 0
+        works.append({k: w.get(k) for k in ("id", "title", "question", "status", "section", "kind", "workspace", "code", "jobs", "claims", "agent", "conclusion", "short")}
+                     | {"n_tables": len(res.get("tables") or {}), "n_figs": nfig})
+    paper = open(os.path.join(base, "paper.md")).read() if os.path.exists(os.path.join(base, "paper.md")) else ""
+    ideas = open(os.path.join(base, "ideas.md")).read() if os.path.exists(os.path.join(base, "ideas.md")) else ""
+    return {**pj, "works": works, "rqs": load_rqs(proj), "ideas_md": ideas, "claims": rjson(os.path.join(base, "claims.json"), []),
+            "results": rjson(os.path.join(base, "results.json"), {"picks": []}), "paper": paper}
+
+
+# ---------------------------------------------------------------- research questions
+#
+# rqs.json (Mac-owned): {"rqs": [{id, question, status: idea|open|concluded|dropped, conclusion,
+# draft (the RQ chat's proposed conclusion, waiting for the user), works: [work ids], refs: [{paper, why}],
+# from, created, decided}]}. Works are attached here, not in work.json, so the Mac never edits
+# cluster-owned files.
+
+RQ_STATUS = ("idea", "open", "concluded", "dropped")
+OP_STATUS = ("in progress", "done")
+OP_LEGACY = {"planned": "in progress", "building": "in progress", "in-progress": "in progress",
+             "ready": "done", "superseded": "done"}  # older 4-status names, mapped on read and on input
+# Ops live in the same list with "type": "op": they end in a versioned artifact (cache, corpus list,
+# training setup) that RQ works consume, not in a finding. Fields: version {label, path, commit, t},
+# versions (history), checks [{name, ok, note}], cost {wall, cpu, disk}, consumers [{id, version}].
+_rq_lock = threading.Lock()
+
+
+def load_rqs(proj):
+    rqs = (rjson(os.path.join(PROJECTS, proj, "rqs.json"), {}) or {}).get("rqs", [])
+    for r in rqs:
+        if r.get("type") == "op":
+            r["status"] = OP_LEGACY.get(r.get("status"), r.get("status"))
+    return rqs
+
+
+def rq_get(proj, rid):
+    return next((r for r in load_rqs(proj) if r["id"] == rid), None)
+
+
+def rq_update(proj, op, rid=None, **kw):
+    """One change to rqs.json, done under a lock so the page and several agents can't clobber each other.
+    op: new | set | draft | accept | attach | detach | ref"""
+    path = os.path.join(PROJECTS, proj, "rqs.json")
+    with _rq_lock:
+        rqs = load_rqs(proj)
+        if op == "new":
+            q = (kw.get("question") or "").strip()
+            is_op = kw.get("type") == "op"
+            if not q:
+                raise ValueError(f"an {'Op needs a spec' if is_op else 'RQ needs a question'}")
+            pre = "op" if is_op else "rq"
+            n = max([int(m.group(1)) for r in rqs for m in [re.match(pre + r"(\d+)$", r["id"])] if m] or [0]) + 1
+            st = kw.get("status") or ("in progress" if is_op else "open")
+            if is_op:
+                st = OP_LEGACY.get(st, st)
+            if st not in (OP_STATUS if is_op else RQ_STATUS):
+                raise ValueError(f"status must be one of {OP_STATUS if is_op else RQ_STATUS}")
+            r = {"id": f"{pre}{n}", "question": q, "status": st, "works": [], "refs": [],
+                 "from": kw.get("source") or "", "notes": kw.get("notes") or "", "created": now()}
+            if kw.get("parent"):  # an idea for a work inside an existing RQ/Op
+                if not any(x["id"] == kw["parent"] for x in rqs):
+                    raise ValueError(f"no RQ/Op {kw['parent']}")
+                r["parent"] = kw["parent"]
+            if is_op:
+                r.update(type="op", title=kw.get("title") or "", version=None, versions=[], checks=[], cost={}, consumers=[])
+            else:
+                r.update(conclusion="", draft="")
+            rqs.append(r)
+        else:
+            r = next((x for x in rqs if x["id"] == rid), None)
+            if not r:
+                raise ValueError(f"no RQ {rid} in {proj}")
+            is_op = r.get("type") == "op"
+            if is_op and op in ("draft", "accept"):
+                raise ValueError("Ops have no conclusion: record a version and its checks instead")
+            if op == "set":
+                if is_op and kw.get("status"):
+                    kw["status"] = OP_LEGACY.get(kw["status"], kw["status"])
+                if "parent" in kw and kw["parent"] is not None:
+                    if kw["parent"] and not any(x["id"] == kw["parent"] for x in rqs):
+                        raise ValueError(f"no RQ/Op {kw['parent']}")
+                    r["parent"] = kw["parent"] or None
+                for k in ("question", "status", "notes", "conclusion", "title"):
+                    if kw.get(k) is not None:
+                        if k == "status" and kw[k] not in (OP_STATUS if is_op else RQ_STATUS):
+                            raise ValueError(f"status must be one of {OP_STATUS if is_op else RQ_STATUS}")
+                        if k == "status" and kw[k] == "concluded" and not kw.get("by_user"):
+                            raise ValueError("only the user can mark an RQ concluded: write a draft instead")
+                        r[k] = kw[k]
+            elif op == "draft":
+                r["draft"] = kw.get("text") or ""
+                r["draft_t"] = now()
+            elif op == "accept":  # the user's decision, from the page only
+                if not kw.get("by_user"):
+                    raise ValueError("only the user can accept a conclusion")
+                r["conclusion"] = (kw.get("text") or r.get("draft") or "").strip()
+                r["draft"], r["status"], r["decided"] = "", "concluded", now()
+            elif op in ("attach", "detach"):
+                wid = kw.get("work") or ""
+                if op == "attach":
+                    if not os.path.isdir(os.path.join(PROJECTS, proj, "works", wid)):
+                        raise ValueError(f"no work {wid}")
+                    for x in rqs:
+                        if wid in x.get("works", []) and x is not r:
+                            x["works"].remove(wid)
+                    if wid not in r.setdefault("works", []):
+                        r["works"].append(wid)
+                elif wid in r.get("works", []):
+                    r["works"].remove(wid)
+            elif op in ("version", "check", "cost", "consume", "unconsume") and not is_op:
+                raise ValueError(f"{op} is for Ops; {rid} is an RQ")
+            elif op == "version":
+                if not kw.get("path"):
+                    raise ValueError("version needs a path")
+                if r.get("version"):
+                    r.setdefault("versions", []).append(r["version"])
+                label = kw.get("label") or f"v{len(r.get('versions', [])) + 1}"
+                r["version"] = {"label": label, "path": kw["path"], "commit": kw.get("commit", ""), "t": now()}
+                r["checks"] = []  # checks belong to a version: re-run them for the new one
+            elif op == "check":
+                if not kw.get("name"):
+                    raise ValueError("check needs a name")
+                c = {"name": kw["name"], "ok": str(kw.get("ok", "")).lower() in ("1", "true", "pass", "ok", "yes"),
+                     "note": kw.get("note", ""), "version": (r.get("version") or {}).get("label", ""), "t": now()}
+                r["checks"] = [x for x in r.get("checks", []) if x["name"] != c["name"]] + [c]
+            elif op == "cost":
+                r["cost"] = {**r.get("cost", {}), **{k: kw[k] for k in ("wall", "cpu", "disk", "gpu") if kw.get(k)}}
+            elif op in ("consume", "unconsume"):
+                who = kw.get("consumer") or ""
+                if op == "consume":
+                    if not (any(x["id"] == who for x in rqs) or os.path.isdir(os.path.join(PROJECTS, proj, "works", who))):
+                        raise ValueError(f"consumer {who} is neither an RQ nor a work")
+                    ver = kw.get("version") or (r.get("version") or {}).get("label", "")
+                    r["consumers"] = [x for x in r.get("consumers", []) if x["id"] != who] + [{"id": who, "version": ver}]
+                else:
+                    r["consumers"] = [x for x in r.get("consumers", []) if x["id"] != who]
+            elif op == "setup":  # common setup shared by the RQ/Op's works: free-form keys; empty value removes a key
+                s = dict(r.get("setup") or {})
+                for k, v in (kw.get("items") or {}).items():
+                    if v in ("", None):
+                        s.pop(k, None)
+                    else:
+                        s[k] = v
+                r["setup"] = s
+            elif op == "note":  # append one dated insight (what a worker's result taught us)
+                line = (kw.get("text") or "").strip()
+                if not line:
+                    raise ValueError("note needs text")
+                src = f" ({kw['source']})" if kw.get("source") else ""
+                r["notes"] = ((r.get("notes") or "").rstrip() + f"\n- {now()[:10]}{src}: {line}").lstrip()
+            elif op == "ref":
+                ref = {"paper": kw.get("paper", ""), "why": kw.get("why", "")}
+                if not ref["paper"]:
+                    raise ValueError("ref needs a paper")
+                r["refs"] = [x for x in r.get("refs", []) if x.get("paper") != ref["paper"]] + [ref]
+            else:
+                raise ValueError(f"unknown op {op}")
+            r["updated"] = now()
+        wjson(path, {"rqs": rqs})
+    sync_soon(proj)
+    return r
+
+
+def save_results(proj, picks):
+    wjson(os.path.join(PROJECTS, proj, "results.json"), {"picks": picks})
+    sync_soon(proj)
+
+
+def result_item(proj, wid, key):
+    """Resolve 'tables.x' / 'figs/y.png' to renderable data."""
+    d = work_detail(proj, wid)
+    if key.startswith("tables."):
+        t = d["tables"].get(key[7:])
+        return {"kind": "table", "work": wid, "key": key, **(t or {"caption": "missing", "columns": [], "rows": []})}
+    for f in d["figures"]:
+        if f["path"] == key:
+            return {"kind": "figure", "work": wid, "key": key, "caption": f["caption"], "src": f"/files/{proj}/works/{wid}/{key}"}
+    return {"kind": "missing", "work": wid, "key": key}
+
+
+def refresh_work(proj, wid):
+    """Pull a work's small files back from the cluster folder its agent works in (report, results, figures)."""
+    w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
+    src = (w.get("imported_from") or "")
+    if ":" not in src:
+        return False
+    host, path = src.split(":", 1)
+    d = os.path.join(PROJECTS, proj, "works", wid)
+    args = ["rsync", "-a", "--prune-empty-dirs"]
+    for inc in ("results.json", "index.qmd", "runner_report.md", "events.jsonl", "figs/", "figs/*.png", "figs/*.svg"):
+        args += ["--include", inc]
+    args += ["--exclude", "*", f"{host}:{path}/", d + "/"]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if os.path.exists(os.path.join(d, "index.qmd")):
+        os.replace(os.path.join(d, "index.qmd"), os.path.join(d, "report.md"))
+    # The worker's own status file in its folder (status.json): merged into the Mac's work.json.
+    rc, out, _ = ssh(host, f"cat {shlex.quote(path)}/status.json 2>/dev/null", timeout=30)
+    try:
+        st = json.loads(out) if rc == 0 and out.strip() else {}
+    except ValueError:
+        st = {}
+    upd = {k: st[k] for k in WORKER_FIELDS if k in st}
+    if "code" in upd:  # merge into the structured record; never replace it with a string
+        upd["code"] = _merge_code(w.get("code"), upd["code"])
+    if "jobs" in upd:
+        upd["jobs"] = _merge_jobs(w.get("jobs"), upd["jobs"], (w.get("agent") or {}).get("where", "delta"))
+    if upd and any(w.get(k) != v for k, v in upd.items()):
+        wjson(os.path.join(d, "work.json"), {**w, **upd})
+    return r.returncode == 0
+
+
+WORKER_FIELDS = ("status", "short", "summary", "jobs", "code", "next")  # what a worker may set via status.json
+
+
+def _merge_jobs(old, new, cluster):
+    """status.json jobs may be ids ("24900026") or dicts; update matching entries, add new ones, keep the rest."""
+    out = [dict(j) for j in (old or []) if isinstance(j, dict)]
+    for j in new if isinstance(new, list) else []:
+        j = {"slurm_id": str(j)} if not isinstance(j, dict) else dict(j)
+        sid = str(j.get("slurm_id") or "")
+        hit = next((o for o in out if sid and str(o.get("slurm_id") or "") == sid), None)
+        if hit:
+            hit.update({k: v for k, v in j.items() if v not in ("", None)})
+        else:
+            out.append({"cluster": cluster, **j})
+    return out
+
+
+def _merge_code(old, new):
+    """status.json may give code as {"branch", "commit", ...} or as "branch @ commit"; keep repo/host."""
+    base = dict(old) if isinstance(old, dict) else {}
+    if isinstance(new, str) and not new.strip():
+        return base  # an empty string never wipes the record
+    if isinstance(new, str):
+        b, _, c = new.partition("@")
+        new = {"branch": b.strip(), "commit": c.strip()} if c.strip() else {"note": new}
+    if isinstance(new, dict):
+        base.update({k: v for k, v in new.items() if v not in ("", None)})
+    return base
+
+
+# ---------------------------------------------------------------- code diffs
+
+def git_show(proj, wid, commit=None, path=None, worktree=False):
+    w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
+    code = w.get("code") or {}
+    repo, host = code.get("repo"), code.get("host", "delta")
+    commit = commit or code.get("commit")
+    if not repo or code.get("branch") == "not-in-git":
+        return {"error": "This work's code is not in git."}
+    q = shlex.quote
+    if worktree:
+        what = "uncommitted changes (working tree vs HEAD)"
+        if path:
+            cmd = f"git -C {q(repo)} diff HEAD -- {q(path)} | head -c 200000"
+        else:
+            cmd = f"git -C {q(repo)} diff HEAD --numstat | head -400; echo '@@HEAD'; git -C {q(repo)} rev-parse --short HEAD"
+    else:
+        if not commit:
+            return {"error": "No commit is recorded for this work. Its results came from uncommitted code.", "can_worktree": True}
+        what = commit
+        if path:
+            cmd = f"git -C {q(repo)} show --format= {q(commit)} -- {q(path)} | head -c 200000"
+        else:
+            cmd = (f"git -C {q(repo)} show -s --format='%h%x09%s%x09%an%x09%ad' --date=short {q(commit)}; echo '@@FILES'; "
+                   f"git -C {q(repo)} show --format= --numstat {q(commit)} | head -400")
+    rc, out, err = ssh(host, cmd, timeout=90)
+    if rc != 0 and not out:
+        return {"error": err.strip()[:300] or f"git failed on {host}"}
+    if path:
+        return {"diff": out, "path": path}
+    files, header = [], {}
+    if worktree:
+        body, _, head = out.partition("@@HEAD")
+        header = {"hash": "working tree", "subject": f"uncommitted on top of {head.strip()}", "author": "", "date": ""}
+    else:
+        head, _, body = out.partition("@@FILES")
+        parts = head.strip().split("\t")
+        header = dict(zip(("hash", "subject", "author", "date"), parts + [""] * 4))
+    for line in body.strip().splitlines():
+        p = line.split("\t")
+        if len(p) == 3:
+            files.append({"add": p[0], "del": p[1], "path": p[2]})
+    return {"what": what, "repo": repo, "host": host, "branch": code.get("branch"), "header": header, "files": files,
+            "worktree": worktree}
+
+
+# ---------------------------------------------------------------- agents
+
+SESSIONS = os.path.join(LOCAL, "sessions.json")
+HANDOFF = os.path.join(LOCAL, "handoff.json")  # one-off notes prepended to an agent's next message
+SESSION_PROMPTS = os.path.join(LOCAL, "session_prompts.json")  # key -> hash of the instructions it has seen
+RUNNING = {}
+RESTART = {"state": None}
+
+
+def request_restart():
+    """Restart the server once no agent turn is running or queued (a restart mid-turn would cut the
+    agent off: its output comes through this process). desk.sh restarts it detached."""
+    if RESTART["state"] == "pending":
+        return {"state": "pending", "waiting_for": [k for k, v in RUNNING.items() if v]}
+    RESTART["state"] = "pending"
+
+    def go():
+        while any(RUNNING.values()):
+            time.sleep(1)
+        time.sleep(1.5)  # let the last reply reach the page
+        log = open(os.path.join(LOCAL, "restart.log"), "a")
+        subprocess.Popen(["/bin/zsh", os.path.join(APP, "desk.sh"), "restart", "quiet"], cwd=APP,
+                         stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    threading.Thread(target=go, daemon=True).start()
+    return {"state": "pending", "waiting_for": [k for k, v in RUNNING.items() if v]}
+
+
+def chat_path(key):
+    return os.path.join(CHATS, re.sub(r"[^A-Za-z0-9_.-]", "_", key) + ".jsonl")
+
+
+def chat_load(key):
+    p = chat_path(key)
+    if not os.path.exists(p):
+        return []
+    return [json.loads(l) for l in open(p) if l.strip()]
+
+
+def chat_append(key, msg):
+    with _lock, open(chat_path(key), "a") as f:
+        f.write(json.dumps(msg) + "\n")
+
+
+def role_prompt(role, **kw):
+    p = os.path.join(AGENTS_DIR, role + ".md")
+    text = open(p).read() if os.path.exists(p) else ""
+    for k, v in kw.items():
+        text = text.replace("{{" + k + "}}", str(v))
+    return text
+
+
+def _belongs(proj, wid):
+    r = next((x for x in load_rqs(proj) if wid in x.get("works", [])), None)
+    if not r:
+        return "not attached to a research question or Op yet"
+    kind = "the Op" if r.get("type") == "op" else "the research question"
+    common = "; ".join(f"{k}: {v}" for k, v in (r.get("setup") or {}).items())
+    return (f"{kind} \"{r.get('title') or r['question']}\" ({proj}/{r['id']}): {r['question']}"
+            + (f"\nCommon setup of its works (leave these out of your own setup): {common}" if common else ""))
+
+
+def agent_spec(key):
+    """Where and how an agent runs. key: orch:<p> | work:<p>:<id> | compute | builder"""
+    kind, *rest = key.split(":")
+    if kind == "orch":
+        proj = rest[0]
+        return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": "orchestrator",
+                "prompt": role_prompt("orchestrator", project=proj, app=APP) + peer_note(),
+                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*)"}
+    if kind == "rq":
+        proj, rid = rest
+        r = rq_get(proj, rid) or {}
+        role = "op" if r.get("type") == "op" else "rq"
+        return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": role,
+                "prompt": role_prompt(role, project=proj, rq=rid, question=r.get("question", ""), app=APP) + peer_note(),
+                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(ls:*),"
+                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*)"}
+    if kind == "work":
+        proj, wid = rest
+        w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
+        a = w.get("agent") or {}
+        return {"where": a.get("where", "local"), "cwd": a.get("cwd") or os.path.join(PROJECTS, proj, "works", wid),
+                "role": "worker", "prompt": role_prompt("worker", project=proj, work=wid, title=w.get("title", ""),
+                                                        short=w.get("short") or w.get("title", ""),
+                                                        belongs=_belongs(proj, wid), app=APP,
+                                                        local_copy=os.path.join(PROJECTS, proj, "works", wid)),
+                "tools": "Bash,Read,Edit,Write,Glob,Grep"}
+    if kind == "task":
+        t = rjson(os.path.join(TASKS, rest[0] + ".json"), {})
+        return {"where": t.get("where", "local"), "cwd": t.get("cwd") or APP, "role": "task",
+                "prompt": role_prompt("task", title=t.get("title", ""), where=t.get("where", "local"), espnet_origin=ESPNET_ORIGIN,
+                                      cwd=t.get("cwd", ""), notes=t.get("notes") or "(none)"),
+                "tools": "Bash,Read,Edit,Write,Glob,Grep"}
+    if kind == "compute":
+        return {"where": "local", "cwd": APP, "role": "compute", "prompt": role_prompt("compute", app=APP) + peer_note(),
+                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*)"}
+    if kind == "builder":
+        return {"where": "local", "cwd": APP, "role": "builder", "prompt": role_prompt("builder", app=APP) + peer_note(),
+                "tools": "Read,Grep,Glob,Edit,Write,Bash"}
+    raise ValueError(key)
+
+
+def agent_send(key, text, attachments=None, auto=False, frm=None, depth=0, is_reply=False):
+    """Start a turn for agent `key`. frm: the agent that sent this (None = the user); its final reply
+    is routed back to frm once (is_reply marks that return trip, which is not routed again)."""
+    with _lock:
+        if RUNNING.get(key):
+            chat_append(key, {"t": now(), "role": "system", "text": "Agent is busy; message queued after the current turn."})
+            q = RUNNING.setdefault(key + "#queue", [])
+            q.append((text, attachments, auto, frm, depth, is_reply))
+            return {"queued": True}
+        RUNNING[key] = True
+    msg = {"t": now(), "role": "user", "text": text, "auto": auto}
+    if frm:
+        msg.update({"from": frm, "from_label": agent_label(frm), "reply": is_reply})
+    if attachments:
+        msg["attachments"] = attachments
+    chat_append(key, msg)
+    threading.Thread(target=_run_turn, args=(key, text, attachments, frm, depth, is_reply, auto), daemon=True).start()
+    return {"started": True}
+
+
+# ---------------------------------------------------------------- agents talking to each other
+
+PEER_MAX_DEPTH = 4  # a chain of agent-to-agent hops stops here, so two agents cannot loop forever
+
+
+def agent_label(key):
+    if key == "builder":
+        return "Builder"
+    if key == "compute":
+        return "Compute agent"
+    if key.startswith("orch:"):
+        return f"{key.split(':', 1)[1]} orchestrator"
+    if key.startswith("work:"):
+        return f"{key.split(':')[2]} worker"
+    if key.startswith("rq:"):
+        _, p, rid = key.split(":")
+        r = rq_get(p, rid) or {}
+        return f"{p} '{r.get('title') or r.get('question', rid)[:60]}' chat ({p}/{rid})"
+    if key.startswith("task:"):
+        return "task " + (rjson(os.path.join(TASKS, key[5:] + ".json"), {}) or {}).get("title", key[5:])
+    return key
+
+
+def peer_keys():
+    return ["builder", "compute"] + [f"orch:{p['name']}" for p in list_projects()]
+
+
+def resolve_peer(name):
+    name = (name or "").strip()
+    keys = peer_keys()
+    if name in keys:
+        return name
+    if f"orch:{name}" in keys:
+        return f"orch:{name}"
+    m = re.fullmatch(r"(?:rq:)?([A-Za-z0-9_-]+)[:/]((?:rq|op)\d+)", name)
+    if m and rq_get(m.group(1), m.group(2)):
+        return f"rq:{m.group(1)}:{m.group(2)}"
+    m = re.fullmatch(r"(?:work:)?([A-Za-z0-9_-]+)[:/](exp-[A-Za-z0-9_.-]+)", name)  # a worker: <project>/<work-id>
+    if m and os.path.isfile(os.path.join(PROJECTS, m.group(1), "works", m.group(2), "work.json")):
+        return f"work:{m.group(1)}:{m.group(2)}"
+    raise ValueError(f"unknown agent {name!r}; agents: {', '.join(keys)}")
+
+
+def deliver_outbox(key, spec, depth=0):
+    """Workers run on clusters and cannot reach the desk, so they write messages to outbox.jsonl in their
+    folder: one JSON line each, {"to": "orchestrator" | "rq" | "compute" | "<project>/rq<N>", "text": "..."}.
+    After the turn the app reads (and removes) the file and delivers them; replies start a new worker turn."""
+    _, proj, wid = key.split(":")
+    host = (clusters_cfg().get(spec["where"]) or {}).get("host", spec["where"])
+    f = shlex.quote(spec["cwd"].rstrip("/") + "/outbox.jsonl")
+    rc, out, err = ssh(host, f"[ -s {f} ] && cat {f} && rm -f {f}", timeout=30)
+    for line in out.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        to, text, fyi = str(m.get("to") or "").strip(), str(m.get("text") or "").strip(), bool(m.get("fyi"))
+        if not text:
+            continue
+        if to in ("orchestrator", "orch", ""):
+            to = proj
+        elif to in ("rq", "op"):
+            r = next((x for x in load_rqs(proj) if wid in x.get("works", [])), None)
+            to = f"{proj}/{r['id']}" if r else proj
+        try:
+            if fyi:  # an update, not a question: delivered without sending the recipient's reply back
+                to_key = resolve_peer(to)
+                chat_append(key, {"t": now(), "role": "system", "text": f"→ update sent to {agent_label(to_key)}: {text[:300]}"})
+                agent_send(to_key, "[Update, no reply needed] " + text, frm=key, depth=depth + 1, is_reply=True)
+            else:
+                agent_message(key, to, text, depth)
+        except Exception as e:
+            chat_append(key, {"t": now(), "role": "system", "text": f"(message to {to} not sent: {e})"})
+
+
+def agent_message(frm, to, text, depth=0):
+    """One agent sends another a message. The recipient's reply comes back to the sender as a new
+    message (which starts a turn for it). Hops are counted; past PEER_MAX_DEPTH the send is refused."""
+    frm, to = resolve_peer(frm), resolve_peer(to)
+    if frm == to:
+        raise ValueError("an agent cannot message itself")
+    depth = int(depth or 0) + 1
+    if depth > PEER_MAX_DEPTH:
+        raise ValueError(f"stopped: {PEER_MAX_DEPTH} agent-to-agent hops in this chain. Ask the user instead.")
+    chat_append(frm, {"t": now(), "role": "system", "text": f"→ sent to {agent_label(to)}: {text[:300]}"})
+    r = agent_send(to, text, frm=frm, depth=depth)
+    return {**r, "to": to, "note": f"Sent to {agent_label(to)}. Its reply will arrive as a new message to you; end your turn now."}
+
+
+PEER_NOTE = """
+
+## Talking to the other agents
+The other agents of this app are reachable ONLY through the command below, not through any built-in
+session or agent-messaging tool (those reach unrelated Claude sessions). You can message the other Research Desk agents: `builder` (changes this app), `compute` (clusters,
+queues, environments, sbatch scripts), each project's orchestrator (by project name: {projects}),
+an RQ's or Op's chat (`<project>/rq<N>`, `<project>/op<N>`) and a work's worker (`<project>/<work-id>`).
+Send with: `python3 {app}/tools/ask.py <agent> "<message>"`. The message must stand on its own: they
+do not see your chat. The call returns at once; their reply arrives later as a new message to you,
+so after sending, tell the user what you asked and end your turn. Ask only when the other agent owns
+the answer (cluster facts → compute; app changes → builder; a project's plan or results → its
+orchestrator). The user sees every message in both chats. Agent-to-agent chains are capped at
+{maxd} hops; never use messages to get around a rule that needs the user's yes."""
+
+
+def peer_note():
+    return PEER_NOTE.format(projects=", ".join(p["name"] for p in list_projects()) or "none", app=APP, maxd=PEER_MAX_DEPTH)
+
+
+def _compose(text, attachments):
+    if not attachments:
+        return text
+    parts = []
+    for a in attachments:
+        parts.append(f"[Attached: {a.get('label','')}]\n```\n{a.get('text','')}\n```")
+    return "\n\n".join(parts) + "\n\n" + text
+
+
+def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=False):
+    spec = agent_spec(key)
+    sessions = rjson(SESSIONS, {}) or {}
+    sid = sessions.get(key)
+    args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
+            "--allowedTools", spec["tools"], "--disallowedTools", "ListAgents,SendMessage",
+            "--append-system-prompt", spec["prompt"]]
+    if sid:
+        args += ["--resume", sid]
+    prompt = _compose(text, attachments)
+    with _lock:
+        ho = rjson(HANDOFF, {}) or {}
+        note = ho.pop(key, None)
+        if note:
+            wjson(HANDOFF, ho)
+    if note:
+        prompt = f"[Research Desk: {note}]\n\n" + prompt
+    if frm:
+        prompt = (f"[{'Reply' if is_reply else 'Message'} from {agent_label(frm)} (another Research Desk agent, not the user)."
+                  + ("" if is_reply else " Your final reply is sent back to it automatically.") + "]\n\n" + prompt)
+    # A resumed session keeps the system prompt of its first turn, so when the role instructions have
+    # changed since this session last saw them, they ride along with this message instead.
+    import hashlib
+    ph = hashlib.sha1(spec["prompt"].encode()).hexdigest()[:12]
+    seen = (rjson(SESSION_PROMPTS, {}) or {}).get(key)
+    if sid and seen != ph:
+        prompt = ("[Research Desk updated your role instructions. They replace the earlier ones from here on:]\n"
+                  "<updated-instructions>\n" + spec["prompt"].strip() + "\n</updated-instructions>\n\n" + prompt)
+    env = dict(os.environ, DESK_AGENT=key, DESK_DEPTH=str(depth), DESK_URL="http://127.0.0.1:" + os.environ.get("DESK_PORT", "8770"))
+    partial = {"t": now(), "role": "assistant", "text": "", "partial": True}
+    try:
+        if spec["where"] == "local":
+            proc = subprocess.Popen(["claude"] + args, cwd=spec["cwd"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, env=env)
+        else:
+            host = clusters_cfg().get(spec["where"], {}).get("host", spec["where"])
+            cw = spec["cwd"]
+            cdto = ('"$HOME"' + (f"/{shlex.quote(cw[2:])}" if cw[2:] else "")) if cw == "~" or cw.startswith("~/") else shlex.quote(cw)
+            remote = (f"cd {cdto} && CL=$(command -v claude || echo $HOME/.local/bin/claude) && "
+                      f"$CL " + " ".join(shlex.quote(a) for a in args))
+            if (clusters_cfg().get(spec["where"]) or {}).get("gateway"):
+                gj = gateway_job(spec["where"])
+                if not gj:
+                    raise RuntimeError(f"no running session on {spec['where']}: log in to it on the Compute page first")
+                remote = f"srun --jobid {gj} --overlap --ntasks=1 bash -lc {shlex.quote(remote)}"
+            proc = subprocess.Popen(["ssh", "-o", "BatchMode=yes", host, remote], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        proc.stdin.write(prompt)
+        proc.stdin.close()
+        new_sid, texts = sid, []
+        for line in proc.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("session_id"):
+                new_sid = ev["session_id"]
+            if ev.get("type") == "assistant":
+                for blk in (ev.get("message") or {}).get("content") or []:
+                    if blk.get("type") == "text" and blk.get("text", "").strip():
+                        texts.append(blk["text"])
+                    elif blk.get("type") == "tool_use":
+                        texts.append(f"⟶ {blk.get('name')}: {json.dumps(blk.get('input'))[:160]}")
+                partial["text"] = "\n\n".join(texts)
+                _write_partial(key, partial)
+            if ev.get("type") == "result":
+                final = ev.get("result") or ""
+                if final and (not texts or texts[-1] != final):
+                    texts.append(final)
+        proc.wait()
+        err = proc.stderr.read()
+        if new_sid and new_sid != sid:
+            with _lock:
+                s = rjson(SESSIONS, {}) or {}
+                s[key] = new_sid
+                wjson(SESSIONS, s)
+        if new_sid and proc.returncode == 0:
+            with _lock:
+                sp = rjson(SESSION_PROMPTS, {}) or {}
+                sp[key] = ph
+                wjson(SESSION_PROMPTS, sp)
+        steps = [t for t in texts if t.startswith("⟶ ")]
+        prose = [t for t in texts if not t.startswith("⟶ ")]
+        out = {"t": now(), "role": "assistant", "text": prose[-1] if prose else "(no reply)", "steps": steps[-30:]}
+        if proc.returncode != 0 and not prose:
+            out["text"] = f"(agent failed: {err.strip()[:400]})"
+        chat_append(key, out)
+        # Every reply is unread until the page shows that chat (the page clears it when it fetches the chat).
+        _mark_unread(key, True)
+        if auto:
+            notify("Research Desk · " + agent_label(key), out["text"])
+        if frm and not is_reply:
+            try:
+                agent_send(frm, out["text"], frm=key, depth=depth, is_reply=True)
+            except Exception as e:
+                chat_append(key, {"t": now(), "role": "system", "text": f"(could not return the reply to {agent_label(frm)}: {e})"})
+        if key.startswith("work:") and spec["where"] != "local":
+            _, proj, wid = key.split(":")
+            deliver_outbox(key, spec, depth)
+            sync_after_work(proj, wid, "worker turn")
+        elif key.startswith("orch:") or key.startswith("rq:"):
+            mac_sync(key.split(":")[1])
+    except Exception as e:
+        chat_append(key, {"t": now(), "role": "assistant", "text": f"(agent failed: {e})"})
+    finally:
+        _write_partial(key, None)
+        with _lock:
+            RUNNING[key] = False
+            q = RUNNING.get(key + "#queue") or []
+            nxt = q.pop(0) if q else None
+        if nxt:
+            agent_send(key, *nxt)
+
+
+def _write_partial(key, msg):
+    p = chat_path(key) + ".partial"
+    if msg is None:
+        if os.path.exists(p):
+            os.remove(p)
+    else:
+        wjson(p, msg)
+
+
+def chat_state(key):
+    _mark_unread(key, False)  # the page only fetches chats it is showing
+    msgs = chat_load(key)
+    partial = rjson(chat_path(key) + ".partial")
+    return {"messages": msgs, "partial": partial, "busy": bool(RUNNING.get(key)), "spec": {k: v for k, v in agent_spec(key).items() if k in ("where", "cwd", "role")}}
+
+
+# ---------------------------------------------------------------- docs + git
+
+DOCS = os.path.join(APP, "docs")
+
+
+def doc(name):
+    f = os.path.join(DOCS, {"structure": "STRUCTURE.md"}.get(name, ""))
+    return open(f).read() if os.path.isfile(f) else ""
+
+
+def _git(path, *args):
+    r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, timeout=20)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def repo_status():
+    """Local git repos: the app and each project. Branch, last commit, uncommitted count, remote."""
+    out = []
+    sync = rjson(SYNC_STATE, {}) or {}
+    for name, path in [("app", APP)] + [(p["name"], os.path.join(PROJECTS, p["name"])) for p in list_projects()]:
+        if not os.path.isdir(os.path.join(path, ".git")):
+            out.append({"name": name, "path": path, "git": False}); continue
+        out.append({"name": name, "path": path, "git": True,
+                    "branch": _git(path, "branch", "--show-current"),
+                    "last": _git(path, "log", "-1", "--format=%h %s (%cr)"),
+                    "dirty": len([l for l in _git(path, "status", "--porcelain").splitlines() if l]),
+                    "remote": _git(path, "remote", "get-url", "origin"),
+                    "sync": sync.get(name)})
+    return out
+
+
+# ---------------------------------------------------------------- project sync (git)
+#
+# One owner per path: the cluster clone commits works/<id>/ for works whose worker runs inside it;
+# the Mac commits everything else (presentation files, plus works still worked on in the old
+# papers/ folders, which reach the Mac by rsync until they are moved). Never force, never rewrite.
+
+SYNC_STATE = os.path.join(CACHE, "sync.json")
+_sync_locks = {}
+GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0",
+           "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15"}
+
+
+def _sync_lock(name):
+    with _lock:
+        return _sync_locks.setdefault(name, threading.RLock())
+
+
+def _sync_note(proj, side, **info):
+    with _lock:
+        s = rjson(SYNC_STATE, {}) or {}
+        s.setdefault(proj, {})[side] = {"t": now(), **info}
+        wjson(SYNC_STATE, s)
+
+
+PROJECTS_HOME = site().get("projects_home") or {}  # e.g. Babel: project copies in home (the login node can git there)
+
+
+def clone_path(proj, cid):
+    root = PROJECTS_HOME.get(cid) or (clusters_cfg().get(cid) or {}).get("root")
+    return f"{root}/projects/{proj}" if root else None
+
+
+def work_in_clone(proj, w):
+    """True when the work's worker runs in the cluster's project clone (the cluster owns works/<id>/)."""
+    a = w.get("agent") or {}
+    clone = clone_path(proj, a.get("where", ""))
+    return bool(clone) and (a.get("cwd") or "").rstrip("/") == f"{clone}/works/{w['id']}"
+
+
+def _g(path, *args, timeout=60):
+    r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, timeout=timeout, env=GIT_ENV)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def mac_sync(proj):
+    """Commit the Mac's own edits, pull (rebase), push. Returns a short status dict."""
+    path = os.path.join(PROJECTS, proj)
+    if not os.path.isdir(os.path.join(path, ".git")):
+        return {"ok": False, "note": "not a git repo"}
+    with _sync_lock("mac:" + proj):
+        try:
+            mine = [f"works/{w['id']}" for w in load_works(proj) if not work_in_clone(proj, w)]
+            _g(path, "add", "-A", "--", ".", ":(exclude)works")
+            if mine:
+                _g(path, "add", "-A", "--", *mine)
+            committed = None
+            if _g(path, "diff", "--cached", "--quiet")[0] != 0:
+                files = _g(path, "diff", "--cached", "--name-only")[1].splitlines()
+                msg = "desk: " + ", ".join(files[:4]) + (f" (+{len(files) - 4} more)" if len(files) > 4 else "")
+                rc, out = _g(path, "commit", "-q", "-m", msg)
+                if rc != 0:
+                    raise RuntimeError("commit failed: " + out[:200])
+                committed = msg
+            rc, out = _g(path, "pull", "-q", "--rebase", "--autostash")
+            if rc != 0:
+                _g(path, "rebase", "--abort")
+                raise RuntimeError("pull failed: " + out[:300])
+            pushed = False
+            if _g(path, "rev-list", "--count", "@{u}..HEAD")[1] not in ("", "0"):
+                rc, out = _g(path, "push", "-q")
+                if rc != 0:
+                    raise RuntimeError("push failed: " + out[:300])
+                pushed = True
+            res = {"ok": True, "committed": committed, "pushed": pushed, "head": _g(path, "rev-parse", "--short", "HEAD")[1]}
+        except Exception as e:
+            res = {"ok": False, "note": str(e)[:400]}
+        _sync_note(proj, "mac", **res)
+        return res
+
+
+def cluster_sync(proj, cid, msg):
+    """On the cluster clone: commit works/, pull (rebase), push. Quick git only, fine on a login node."""
+    clone, host = clone_path(proj, cid), (clusters_cfg().get(cid) or {}).get("host")
+    if not clone or not host:
+        return {"ok": False, "note": f"no clone known on {cid}"}
+    with _sync_lock(f"{clone}@{proj}"):
+        script = f"""cd {shlex.quote(clone)} || exit 3
+export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=15'
+git add -A -- works
+if ! git diff --cached --quiet; then git commit -q -m {shlex.quote(msg)} || exit 4; echo COMMITTED; fi
+git pull -q --rebase --autostash || {{ git rebase --abort 2>/dev/null; echo PULLFAIL; exit 5; }}
+if [ "$(git rev-list --count @{{u}}..HEAD)" != 0 ]; then git push -q || {{ echo PUSHFAIL; exit 6; }}; echo PUSHED; fi
+echo HEAD $(git rev-parse --short HEAD)"""
+        rc, out, err = ssh(host, script, timeout=120)
+        res = {"ok": rc == 0, "cluster": cid, "committed": msg if "COMMITTED" in out else None,
+               "pushed": "PUSHED" in out}
+        if rc != 0:
+            res["note"] = (out + err).strip()[-400:] or f"exit {rc}"
+        _sync_note(proj, "cluster", **res)
+        return res
+
+
+def sync_after_work(proj, wid, why):
+    """After a worker turn or a job end: the cluster commits and pushes, then the Mac pulls.
+    Works still in the old papers/ folders are copied back by rsync and committed by the Mac."""
+    w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
+    if work_in_clone(proj, w):
+        cluster_sync(proj, w["agent"]["where"], f"{wid}: {why}")
+    elif ":" in (w.get("imported_from") or ""):
+        refresh_work(proj, wid)
+    return mac_sync(proj)
+
+
+def sync_all():
+    for p in list_projects():
+        mac_sync(p["name"])
+
+
+def sync_soon(proj):
+    threading.Thread(target=mac_sync, args=(proj,), daemon=True).start()
+
+
+# ---------------------------------------------------------------- moving works into the project clone
+
+def move_work(proj, wid, go=False):
+    """Copy a work from its old papers/<p>/explorations/<id> folder into the cluster clone's works/<id>/,
+    point its worker there, commit + push from the clone, pull on the Mac. The old folder is left as is.
+    go=False only reports (files, size, old-path references, reasons to hold)."""
+    d = os.path.join(PROJECTS, proj, "works", wid)
+    w = rjson(os.path.join(d, "work.json"), {})
+    a = w.get("agent") or {}
+    cid, old = a.get("where", ""), (a.get("cwd") or "").rstrip("/")
+    clone = clone_path(proj, cid)
+    host = (clusters_cfg().get(cid) or {}).get("host")
+    res = {"work": wid, "from": old, "to": f"{clone}/works/{wid}" if clone else None, "hold": []}
+    if not clone or not host:
+        res["hold"].append(f"no project clone known on {cid!r}")
+        return res
+    if work_in_clone(proj, w):
+        res["hold"].append("already moved")
+        return res
+    if "/explorations/" not in old:
+        res["hold"].append(f"not in an old explorations folder: {old}")
+    key = f"work:{proj}:{wid}"
+    if RUNNING.get(key) or os.path.exists(chat_path(key) + ".partial"):
+        res["hold"].append("its worker is mid-turn")
+    st = rjson(CLUSTER_STATE, {}) or {}
+    q = {j["id"] for j in (st.get(cid) or {}).get("jobs") or []}
+    live = [str(j.get("slurm_id")) for j in w.get("jobs") or [] if isinstance(j, dict) and j.get("slurm_id") and str(j.get("slurm_id")) in q]
+    if live:
+        res["hold"].append(f"jobs still in the queue: {', '.join(live)}")
+    dest = res["to"]
+    qo, qd = shlex.quote(old), shlex.quote(dest)
+    rc, out, err = ssh(host, f"""cd {qo} || exit 3
+echo SIZE $(du -sk . | cut -f1)
+echo FILES $(find . -type f -not -path '*/__pycache__/*' -not -name '*.lock' | wc -l)
+grep -rIl --exclude-dir=__pycache__ {shlex.quote(old)} . 2>/dev/null | sed 's/^/OLDPATH /'
+[ -e {qd}/report.md ] && echo DEST_HAS_REPORT""", timeout=90)
+    if rc != 0:
+        res["hold"].append(f"cannot read the old folder: {(err or out).strip()[:200]}")
+        return res
+    for line in out.splitlines():
+        if line.startswith("SIZE "):
+            res["size_kb"] = int(line.split()[1] or 0)
+        elif line.startswith("FILES "):
+            res["files"] = int(line.split()[1] or 0)
+        elif line.startswith("OLDPATH "):
+            res.setdefault("old_path_refs", []).append(line[8:])
+    if not go or res["hold"]:
+        return res
+    new = {**w, "agent": {**a, "cwd": dest}, "moved_from": f"{cid}:{old}", "moved": now()}
+    with _sync_lock("mac:" + proj):
+        mac_sync(proj)  # flush the Mac's own edits first, so the pull after the move is clean
+        script = f"""set -e
+export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'
+git -C {shlex.quote(clone)} pull -q --rebase --autostash
+mkdir -p {qd}
+rsync -a --exclude __pycache__ --exclude '*.lock' {qo}/ {qd}/
+if [ -f {qd}/index.qmd ]; then mv -f {qd}/index.qmd {qd}/report.md; fi
+cat > {qd}/work.json
+echo MOVED"""
+        rc, out, err = ssh(host, script, timeout=300, inp=json.dumps(new, indent=1))
+        if "MOVED" not in out:
+            res["error"] = (err or out).strip()[-400:]
+            return res
+        res["cluster_sync"] = cluster_sync(proj, cid, f"{wid}: moved from {old}")
+        res["mac_sync"] = mac_sync(proj)
+    with _lock:  # the Claude session belongs to the old folder: start fresh, with a handoff
+        s = rjson(SESSIONS, {}) or {}
+        s.pop(key, None)
+        wjson(SESSIONS, s)
+        ho = rjson(HANDOFF, {}) or {}
+        ho[key] = (f"your work was moved from {old} to {dest} (your working directory now). This is a fresh session: "
+                   f"read report.md, results.json and status.json first. The old folder is unchanged; scripts that name "
+                   f"its path still point there, so update them when you next run them.")
+        wjson(HANDOFF, ho)
+    res["moved"] = True
+    return res
+
+
+# ---------------------------------------------------------------- new projects and tasks
+
+GH_OWNER = site().get("github_owner", "")
+CLONE_ON = ["delta", "babel"]  # Delta and DeltaAI share /work (one clone serves both); Babel's copy is in home
+TASKS = os.path.join(LOCAL, "tasks")
+os.makedirs(TASKS, exist_ok=True)
+PROJECT_GITIGNORE = """# Work outputs stay on the cluster; the repo holds numbers, figures and pointers.
+works/*/run/
+works/*/logs/
+works/*/exp/
+*.ckpt
+*.pth
+*.pt
+__pycache__/
+.DS_Store
+"""
+
+
+def create_project(name, title, sections=None):
+    """Make projects/<name> from a template, commit it, create the private repo <owner>/rd-<name>,
+    push, and clone it on the clusters. Steps already done are skipped, so it can be re-run."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,40}", name or ""):
+        raise ValueError("name: lowercase letters, digits, _ or -, 2-41 characters")
+    path = os.path.join(PROJECTS, name)
+    steps = []
+    if not os.path.exists(os.path.join(path, "project.json")):
+        os.makedirs(os.path.join(path, "works"), exist_ok=True)
+        secs = [{"id": re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or f"s{i}", "title": s}
+                for i, s in enumerate(sections or []) if s.strip()]
+        wjson(os.path.join(path, "project.json"), {"name": name, "title": title or name, "created": now(),
+                                                    "sections": secs, "readings_tag": None})
+        wjson(os.path.join(path, "claims.json"), [])
+        wjson(os.path.join(path, "results.json"), {"picks": []})
+        for f, txt in (("paper.md", f"# {title or name}\n"), ("log.md", f"# Log\n\n- {now()[:10]}: project created.\n"),
+                       ("refs.bib", ""), ("works/.gitkeep", ""), (".gitignore", PROJECT_GITIGNORE)):
+            open(os.path.join(path, f), "w").write(txt)
+        steps.append("folder made")
+    if not os.path.isdir(os.path.join(path, ".git")):
+        _g(path, "init", "-q", "-b", "main")
+    if _g(path, "rev-parse", "--verify", "-q", "HEAD")[0] != 0:  # no commit yet (e.g. the importer ran git init)
+        _g(path, "add", "-A")
+        rc, out = _g(path, "commit", "-q", "-m", f"New project {name}")
+        if rc != 0:
+            raise RuntimeError("first commit failed: " + out[:300])
+        steps.append("git repo made")
+    repo = f"{GH_OWNER}/rd-{name}"
+    if not _g(path, "remote", "get-url", "origin")[1].startswith("git@"):
+        r = subprocess.run(["gh", "repo", "create", repo, "--private", "--source", path, "--remote", "origin", "--push"],
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            raise RuntimeError(f"gh repo create {repo} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        _g(path, "remote", "set-url", "origin", f"git@github.com:{repo}.git")
+        _g(path, "branch", "-q", "--set-upstream-to", "origin/main")
+        steps.append(f"GitHub repo {repo} made (private) and pushed")
+    for cid in CLONE_ON:
+        clone, host = clone_path(name, cid), (clusters_cfg().get(cid) or {}).get("host")
+        if not clone or not master_ok(host):
+            steps.append(f"{cid} clone skipped (not logged in); create the project again later to finish")
+            continue
+        q = shlex.quote
+        rc, out, err = ssh(host, f"""export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'
+if [ -d {q(clone)}/.git ]; then echo EXISTS; exit 0; fi
+git clone -q git@github.com:{repo}.git {q(clone)} || exit 3
+git -C {q(clone)} config user.name "$(git config --global user.name)"
+git -C {q(clone)} config user.email "$(git config --global user.email)"
+echo CLONED""", timeout=120)
+        steps.append(f"{cid}: {'cloned to ' + clone if 'CLONED' in out else 'clone already there' if 'EXISTS' in out else 'clone failed: ' + (out + err).strip()[-200:]}")
+    return {"ok": True, "name": name, "steps": steps}
+
+
+def list_tasks():
+    out = []
+    for f in sorted(os.listdir(TASKS)):
+        t = rjson(os.path.join(TASKS, f)) if f.endswith(".json") else None
+        if t:
+            out.append(t)
+    return sorted(out, key=lambda t: t.get("created", ""), reverse=True)
+
+
+def create_task(title, where="local", cwd=""):
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("a task needs a title")
+    if where != "local" and where not in clusters_cfg():
+        raise ValueError(f"unknown place {where}")
+    if where == "local":
+        cwd = os.path.expanduser(cwd or "~")
+        if not os.path.isdir(cwd):
+            raise ValueError(f"no such folder on this Mac: {cwd}")
+    elif not cwd:
+        cwd = "~"
+    tid = datetime.now().strftime("%m%d-") + (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:30] or "task")
+    while os.path.exists(os.path.join(TASKS, tid + ".json")):
+        tid += "x"
+    t = {"id": tid, "title": title, "where": where, "cwd": cwd, "status": "open", "notes": "", "created": now()}
+    wjson(os.path.join(TASKS, tid + ".json"), t)
+    return t
+
+
+def update_task(tid, **kw):
+    p = os.path.join(TASKS, re.sub(r"[^A-Za-z0-9_.-]", "", tid) + ".json")
+    t = rjson(p)
+    if not t:
+        raise ValueError("no such task")
+    for k in ("title", "notes", "status"):
+        if k in kw and kw[k] is not None:
+            t[k] = kw[k]
+    t["updated"] = now()
+    wjson(p, t)
+    return t
+
+
+ESPNET_ORIGIN = site().get("espnet_origin", "")
+ESPNET_UPSTREAM = "espnet/espnet"
+
+
+def espnet_push_check(host, repo, branch):
+    """Rule check before the runner pushes a code branch. Returns {"ok": bool, "why": str, "pr": url?}.
+    Push only to origin (ESPNET_ORIGIN); never upstream; hold while a PR from this branch is open."""
+    rc, url, _ = ssh(host, f"git -C {shlex.quote(repo)} remote get-url --push origin")
+    if rc != 0 or ESPNET_ORIGIN not in url:
+        return {"ok": False, "why": f"origin is not {ESPNET_ORIGIN}: {url.strip()}"}
+    try:
+        r = subprocess.run(["gh", "pr", "list", "-R", ESPNET_UPSTREAM, "--head", branch, "--state", "open",
+                            "--json", "number,url,headRepositoryOwner"], capture_output=True, text=True, timeout=30)
+        prs = [p for p in json.loads(r.stdout or "[]") if (p.get("headRepositoryOwner") or {}).get("login") == GH_OWNER]
+    except Exception as e:
+        return {"ok": False, "why": f"could not check for open PRs ({e}); holding the push"}
+    if r.returncode != 0:
+        return {"ok": False, "why": "could not check for open PRs (gh not logged in?); holding the push"}
+    if prs:
+        return {"ok": False, "why": f"PR #{prs[0]['number']} is open from {branch}: needs your OK", "pr": prs[0]["url"]}
+    return {"ok": True, "why": f"push {branch} to origin"}

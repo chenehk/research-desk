@@ -1,0 +1,1009 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Desk</title>
+<style>
+:root{--ink:#1A1D21;--muted:#5B6470;--line:#E3E5E8;--soft:#F4F5F7;--blue:#2F5BEA;--side:#14171C;--side2:#1C2027;--sidetext:#E6E8EB;--sidemuted:#9AA1AB}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 Inter,system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--soft)}
+button{font:inherit;cursor:pointer}
+.mono{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+a{color:var(--blue)}
+#app{display:flex;min-height:100vh}
+aside#side{width:288px;flex-shrink:0;background:var(--side);color:var(--sidetext);display:flex;flex-direction:column;gap:16px;padding:16px 14px;position:sticky;top:0;height:100vh;overflow-y:auto}
+aside#side.hidden{width:64px;padding:16px 6px}
+aside#side.hidden .full{display:none!important}aside#side:not(.hidden) .rail{display:none!important}
+aside#side.hidden{overflow:visible;align-items:center}
+.rail{display:flex;flex-direction:column;gap:6px;align-items:center}
+.railbtn{position:relative;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:#B4BAC2;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.railbtn:hover{background:#2A2F37;color:#fff}.railbtn.on{background:#2A2F37;color:#fff}.railbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.railbtn .ini{font-size:11px;font-weight:600;letter-spacing:.01em}.railbtn.proj1{width:52px}
+.lab{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--sidemuted)}
+.proj{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:0;border-radius:8px;padding:9px 10px;color:var(--sidetext);background:transparent;text-align:left}
+.proj.on{background:#2A2F38}.proj small{display:block;color:var(--sidemuted);font-size:12px}
+.cl{background:var(--side2);border-radius:8px;padding:10px 11px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.dot{width:8px;height:8px;border-radius:4px;display:inline-block}
+.bar{height:5px;background:#2B3038;border-radius:3px;overflow:hidden}.bar>i{display:block;height:5px;background:#5B8CFF;border-radius:3px}
+.sidebtn{display:flex;align-items:center;gap:10px;border:1px solid #3A404A;background:var(--side2);color:var(--sidetext);border-radius:8px;padding:9px 12px;text-align:left;width:100%}
+.sidebtn small{display:block;color:var(--sidemuted);font-size:12px}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px 0}
+header h1{margin:0;font-size:20px;font-weight:600}
+.tabs{display:flex;gap:4px;margin-top:10px}
+.tab{border:0;background:transparent;padding:10px 12px;color:var(--muted);font-weight:500;border-bottom:2px solid transparent}
+.tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--blue)}
+.content{padding:18px 24px;display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.col{flex:1 1 460px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px}
+.work{background:#fff;border:1px solid var(--line);border-radius:9px}
+.work.open{border-color:var(--blue);box-shadow:0 0 0 2px #C7D4FB}
+.workhead{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:11px 14px;border:0;background:transparent}
+.addbtn{border:0;background:transparent;color:var(--sidemuted);font-size:16px;line-height:1;width:24px;height:24px;border-radius:5px;cursor:pointer}.addbtn:hover{background:#2B3038;color:var(--sidetext)}
+.newdlg{align-self:center;width:460px;max-width:calc(100vw - 40px);padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.newdlg label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500}
+.newdlg input,.newdlg select,.newdlg textarea{border:1px solid #D5D9DE;border-radius:7px;padding:7px 9px;font:inherit;font-weight:400}
+#alerts{position:fixed;top:12px;right:16px;z-index:50;display:flex;flex-direction:column;gap:6px;max-width:440px}
+.alert1{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #BFD0FB;border-left:4px solid #3B82F6;border-radius:8px;padding:8px 10px;box-shadow:0 6px 18px rgba(20,23,28,.14);font-size:13px}
+.newdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3B82F6;margin-left:6px;vertical-align:middle}
+.badge{font-size:11px;font-weight:600;border-radius:10px;padding:2px 8px;white-space:nowrap}
+.b-done{background:#DCFCE7;color:#166534}.b-running{background:#DBEAFE;color:#1E40AF}.b-planned{background:#E0E7FF;color:#1E3A8A}.b-needs{background:#FEF3C7;color:#92400E}.b-obsolete{background:#ECEEF1;color:#5B6470}
+
+.kv{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.body{border-top:1px solid #ECEEF1;padding:14px;display:flex;flex-direction:column;gap:16px}
+.md{font-size:13.5px;line-height:1.6;color:#2A3038;max-height:460px;overflow:auto;border:1px solid #ECEEF1;border-radius:8px;padding:12px 14px}
+.md h1,.md h2,.md h3{font-size:14px;margin:14px 0 6px}.md p{margin:6px 0}.md img{max-width:100%}
+.md table,.tbl{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.md td,.md th,.tbl td,.tbl th{padding:5px 8px;border-top:1px solid #ECEEF1;text-align:right}
+.tbl th{background:#F7F8FA;font-weight:600;color:#3A414B}.tbl td:first-child,.tbl th:first-child{text-align:left}
+.tblbox{overflow-x:auto;border:1px solid var(--line);border-radius:6px}
+.res{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#fff}
+.res.on{border-color:var(--blue)}
+.res label{display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer}
+.cap{font-size:12px;color:#3A414B}
+.chip{border:1px solid #C7D4FB;background:#EEF2FE;color:#1E40AF;border-radius:4px;padding:1px 6px;font-size:11px}
+.chat{flex:1 1 420px;min-width:0;display:flex;flex-direction:column;height:var(--paneh,calc(100vh - 150px));min-height:420px;position:sticky;top:12px}
+.chathead{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.msgs{flex:1;min-height:0;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.me{align-self:flex-end;max-width:78%;font-size:var(--chatfs,14px);line-height:1.5;background:var(--blue);color:#fff;border-radius:12px 12px 2px 12px;padding:9px 12px;white-space:pre-wrap}
+.me.auto{background:#5B6470}
+.ag{align-self:stretch;max-width:var(--readw,none);padding:2px 2px 2px 12px;border-left:2px solid #E3E6EA;white-space:pre-wrap}
+.steps{font-size:11px;color:var(--muted);white-space:pre-wrap;margin-top:6px}
+.att{font-size:11px;background:#EEF2FE;color:#1E40AF;border-radius:6px;padding:6px 8px;white-space:pre-wrap;margin-bottom:4px}
+.composer{padding:10px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.composer .row{display:flex;gap:8px}
+.composer textarea{flex:1;min-width:0;border:1px solid #D5D9DE;border-radius:8px;padding:9px 11px;font:inherit;resize:none;min-height:42px;max-height:70vh}
+.grip{align-self:center;width:100%;height:12px;margin:-8px 0 -2px;cursor:ns-resize;display:flex;align-items:center;justify-content:center}
+.grip::before{content:"";width:44px;height:5px;border-radius:3px;background:#C9CED5}.grip:hover::before,.grip.drag::before{background:#8A919B}
+.composer .row{align-items:flex-end}
+.send{border:0;background:var(--ink);color:#fff;border-radius:8px;padding:0 16px;font-weight:500}
+.pill{border-radius:14px;padding:5px 11px;font-size:12px;border:1px solid #D5D9DE;background:#fff}.pill .tabx{margin-left:6px;opacity:.55;font-weight:600;padding:0 2px;border-radius:4px}.pill .tabx:hover{opacity:1;background:rgba(0,0,0,.12)}
+.pill.offer{border-style:dashed;color:#6B7280;background:transparent}
+.pill.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(1240px,100%);background:#fff;border-left:1px solid #D5D9DE;box-shadow:-12px 0 32px rgba(20,23,28,.16);display:flex;flex-direction:column;z-index:20}
+.dl{display:block;width:100%;text-align:left;border:0;white-space:pre;font-size:12px;line-height:1.55;padding:0 14px;background:transparent;cursor:pointer}
+.dl.add{background:#E6F4EA;color:#14532D}.dl.del{background:#FDECEC;color:#7F1D1D}.dl.hunk{background:#F1F3F5;color:var(--muted)}
+.dl.sel{background:#FFF7D6;box-shadow:inset 3px 0 0 #E0B000}
+.dl span{display:inline-block;width:40px;color:#8A93A0;text-align:right;margin-right:10px}
+.float{position:fixed;bottom:20px;width:520px;height:640px;min-width:360px;min-height:320px;max-width:calc(100vw - 40px);max-height:calc(100vh - 40px);resize:both;overflow:hidden;z-index:15;display:flex;flex-direction:column;box-shadow:0 12px 32px rgba(20,23,28,.18)}
+.ghost{border:1px solid #D5D9DE;background:#fff;border-radius:7px;padding:6px 11px;font-size:13px}
+.muted{color:var(--muted)}
+.hint{font-size:12px;color:var(--muted)}
+.err{color:#991B1B;font-size:13px}
+.clb{border:1px solid #3A404A;background:transparent;color:#9AA1AB;border-radius:6px;padding:2px 8px;font-size:11.5px;white-space:nowrap;cursor:pointer}
+.clb.go{background:#F59E0B;border-color:#F59E0B;color:#1A1D21;font-weight:600}.clb.on{color:#F5C26B;border-color:#7A5A1E}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid #3A404A;background:transparent;color:#B4BAC2;border-radius:6px;cursor:pointer;padding:0}
+.ib:hover{background:#2A2F37;color:#fff}.ib svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ib.go{background:#F59E0B;border-color:#F59E0B;color:#1A1D21}.ib.go:hover{background:#FBB43A}.ib.on{color:#F5C26B;border-color:#7A5A1E}
+.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.ag:has(.chatmd){white-space:normal}.chatmd{font-size:var(--chatfs,14px);line-height:1.62;color:#1F242B}.chatmd>:first-child{margin-top:0}.chatmd>:last-child{margin-bottom:0}
+.chatmd p{margin:6px 0}.chatmd ul,.chatmd ol,.md ul,.md ol{margin:4px 0;padding-left:20px}.chatmd li{margin:2px 0}
+.chatmd h3,.chatmd h4,.chatmd h5,.chatmd h6{font-size:1em;margin:10px 0 4px}
+.chatmd code,.md code{font-family:ui-monospace,Menlo,monospace;font-size:.88em;background:rgba(0,0,0,.06);padding:1px 4px;border-radius:4px}
+.codeblk{position:relative;font-size:.86em;background:#F7F8FA;border:1px solid #E6E8EB;padding:8px 10px;border-radius:6px;overflow-x:auto;white-space:pre;margin:6px 0}
+.codeblk .lang{position:absolute;top:2px;right:6px;font-size:10px;color:#8A919B}.ag .codeblk{background:#fff}
+.chatmd blockquote,.md blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid #D5D9DE;color:#4A525C}
+.chatmd hr{border:0;border-top:1px solid #DDE0E4;margin:8px 0}.chatmd .tblbox{overflow-x:auto;margin:6px 0}.chatmd .tbl{background:#fff}
+.chatmd a{color:var(--blue)}
+.ctools{display:flex;gap:2px;align-items:center}.ctools button{border:0;background:transparent;color:#5B6470;border-radius:6px;min-width:28px;height:28px;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.ctools button:hover{background:#EEF0F3;color:#1F242B}.ctools svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.chathead .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#focus{position:fixed;inset:0;z-index:40;background:rgba(20,23,28,.35);display:flex;justify-content:center;padding:24px}
+#focus>section{width:min(980px,100%);height:100%;display:flex;flex-direction:column;--readw:780px}
+#focus .msgs{padding:24px 32px}#focus .ag{margin:0 auto;width:100%}#focus .me{max-width:640px}
+.splitter{flex:0 0 8px;align-self:stretch;cursor:col-resize;border-radius:4px;margin:0 -8px}.splitter:hover,.splitter.drag{background:#D5DBE3}
+.content.split{flex-wrap:nowrap;padding:0;gap:0;align-items:stretch;height:var(--paneh)}.content.split>.chat{flex:0 0 var(--chatw,46%)}
+/* one split window: no outer cards, a thin divider, both sides full height */
+.content.split>.col{padding:16px 22px;max-height:none!important;height:100%}
+.content.split>.chat.card{border:0;border-radius:0;box-shadow:none;position:static;height:100%;min-height:0;background:#fff}
+.content.split>.splitter{flex:0 0 5px;margin:0;border-radius:0;background:var(--line)}.content.split>.splitter:hover,.content.split>.splitter.drag{background:#B8C2D0}
+.jump{position:sticky;bottom:4px;align-self:center;border:1px solid var(--line);background:#fff;border-radius:14px;padding:3px 12px;font-size:12px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+@media (max-width:1000px){.content.split{flex-wrap:wrap}.splitter{display:none}.content.split>.chat{flex:1 1 100%}}
+.reddot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#E5484D;box-shadow:0 0 0 2px #1A1D21;vertical-align:1px;margin-left:4px}
+button>.reddot{position:absolute;top:3px;right:3px;margin:0}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #D5D9DE;background:#fff;color:#2A3038;border-radius:7px;padding:5px 10px;font-size:12.5px;cursor:pointer;text-decoration:none}
+.btn:hover{background:#F4F5F7}.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.btn.go{background:#E5484D;border-color:#E5484D;color:#fff}.btn.go:hover{background:#D63B40}.btn.on{color:#9A5B00;border-color:#F2C46D;background:#FFF8E6}
+.cpanel{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.cpanel.alert{border-color:#F3B4B6;box-shadow:inset 3px 0 0 #E5484D}
+.cphead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.bar.light{background:#ECEEF1}.envs{margin:4px 0 8px;padding-left:18px}
+.tbl.jobs{width:100%}.tbl.jobs td,.tbl.jobs th{text-align:left;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mech,#pcol{max-height:var(--paneh,calc(100vh - 150px));overflow-y:auto;padding-right:4px;overscroll-behavior:contain}#mech>*,#pcol>*{flex-shrink:0;min-width:0}
+.cpanel .tblbox{max-width:100%}.cpanel .tbl.jobs td.wrap{white-space:normal;overflow-wrap:anywhere;max-width:none;min-width:120px}
+.cpsum{cursor:pointer;display:flex;flex-direction:column;gap:6px}.cpsum .caret{color:var(--muted);font-size:12px;width:12px;display:inline-block}
+.cpbar{display:flex;flex:0 0 8px;height:8px;min-height:8px;margin:2px 0;overflow:hidden}.cpbar>i{flex:none;height:8px;border-radius:0}
+.cplines{display:flex;flex-direction:column;gap:1px;font-size:12.5px;line-height:1.45}
+.work.grp{background:#FAFBFC}.grpworks{display:flex;flex-direction:column;gap:6px;padding:0 8px 8px}.grpworks .work{background:#fff}
+.plaingrp{background:#fff;border:1px solid var(--line);border-left:3px solid #4C7BF3;border-radius:7px;padding:5px 10px 6px;display:flex;flex-direction:column;gap:1px}
+.plaingrp.op{border-left-color:#0F9F8F}.plaingrp.open{box-shadow:0 2px 10px rgba(30,60,140,.10);border-color:#C7D4FA}
+.plainhead{cursor:pointer;font-weight:600;font-size:14px;color:#1F2A44;padding:1px 0}.plainhead:hover{color:var(--blue)}
+.psub{font-size:12.5px;color:#3A414B;padding-left:2px}.psub.concl{color:#14532D}.pdraft{font-size:11px;font-weight:600;color:#9A3412;background:#FFEDD5;border-radius:8px;padding:1px 7px;margin-left:6px}
+.wline{font-size:12.5px;color:#3A414B;padding-left:2px;line-height:1.5}.wline .wl{font-weight:600;margin-right:2px}.wline .wl.run{color:#15803D}.wline .wl.done{color:#8A919B}
+.wlink{color:inherit;text-decoration:none;border-bottom:1px dotted #9AA3AE}.wlink:hover,.wlink.on{color:var(--blue);border-bottom-color:var(--blue)}
+.plaingrp .grpworks{padding:0;gap:2px}.plaingrp>.body{border-top:1px solid #ECEEF1;margin-top:4px;padding:6px 0 4px;gap:8px}.plaingrp .work{margin:6px 0 2px}.plaingrp .work .body{padding:14px;gap:16px}
+
+.sec{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#4C5A73;margin:8px 2px 0}
+#pcol{gap:5px}.sec .hint{text-transform:none;letter-spacing:0;font-weight:400}
+.chatbtn{border:0;background:transparent;color:#8A94A6;width:22px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none;vertical-align:-5px;margin-right:4px}
+.chatbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.chatbtn:hover{background:#EEF2FE;color:var(--blue)}.chatbtn.on{background:var(--blue);color:#fff}
+.setup{margin:2px 0;padding-left:18px;font-size:13px}.setup li{margin:1px 0}.setup.common{color:#6B7280;font-size:12px}
+.answer{margin:2px 0;padding-left:18px}.answer li{margin:2px 0}.keyres{margin:6px 0 10px}
+details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}details.round>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#4B5563}
+.sdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:5px;vertical-align:1px;cursor:help}
+.apprbtn{position:relative;color:#8A919B}.apprbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.apprbtn.hot{color:#E5484D;border-color:#F3B4B6}
+.apprn{position:absolute;top:-6px;right:-6px;background:#E5484D;color:#fff;font-size:10px;font-weight:700;border-radius:9px;min-width:16px;height:16px;line-height:16px;text-align:center;padding:0 4px}
+.apprcard{border:1px solid var(--line);border-left:3px solid #E5484D;border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.chiprow{display:flex;gap:6px;flex-wrap:wrap;padding:2px 2px}.wchip{display:inline-flex;align-items:center;gap:4px;font-size:12px}.wchip.on{border-color:var(--blue);background:#EEF2FE}
+.donerow>summary{cursor:pointer;font-size:12px;color:var(--muted);padding:4px 6px}.donerow[open]>summary{margin-bottom:6px}
+.opgrp{border:1px solid var(--line);border-radius:8px;padding:6px;background:#FAFBFC;display:flex;flex-direction:column;gap:6px}.ophead{cursor:pointer;padding:4px 6px;font-size:13px}
+.cpcounts{display:flex;gap:4px 14px;flex-wrap:wrap;font-size:12px;color:#3A414B}.cpwarn{color:#B42318;font-weight:600}
+.md td,.md th,.chatmd td,.chatmd th{text-align:left;vertical-align:top}.md td.num,.chatmd td.num{text-align:right}
+.tbl.jobs td:nth-child(2){max-width:200px}
+.peer{align-self:stretch;background:#F6F3FF;border:1px solid #E2DAFB;border-radius:10px;padding:8px 12px;white-space:normal}
+.peerlab{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:#6B4FD8;margin-bottom:4px;display:flex;gap:8px;align-items:center}
+.peerlink{border:0;background:transparent;color:#6B4FD8;text-decoration:underline;font-size:11px;cursor:pointer;padding:0;text-transform:none;letter-spacing:0}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side"></aside>
+  <main>
+    <header id="hdr"></header>
+    <div id="view"></div>
+  </main>
+</div>
+<div id="drawer"></div>
+<div id="floats"></div>
+<div id="focus" style="display:none"></div>
+<script>
+const S = { projects: [], proj: null, P: null, tab: new URLSearchParams(location.search).get('tab') || 'works', open: null, works: {}, chatKey: null, clusters: {}, cfg: {},
+            side: true, drawer: null, floats: {}, chats: {}, drafts: {}, attach: {}, items: {} };
+S.side = (new URLSearchParams(location.search).get('side') || localStorage.getItem('side') || '1') !== '0';
+S.page = new URLSearchParams(location.search).get('page') || localStorage.getItem('page') || 'project';
+S.task = localStorage.getItem('task') || null; S.tasks = [];
+S.chatfs = +localStorage.getItem('chatfs') || 14; S.chatw = localStorage.getItem('chatw') || ''; S.focus = null;
+document.documentElement.style.setProperty('--chatfs', S.chatfs + 'px');
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const api = async (u, body) => {
+  try { const r = await fetch(u, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); return r.json(); }
+  catch (e) { serverGone(); throw e; }
+};
+function serverGone() {
+  if (S.gone) return; S.gone = true;
+  document.body.insertAdjacentHTML('beforeend', '<div id="gone" style="position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:60;background:#1A1D21;color:#fff;border-radius:8px;padding:8px 14px;font-size:13px">Server restarting… the page reloads when it is back.</div>');
+  const t = setInterval(async () => { try { const r = await fetch('/api/projects'); if (r.ok) { clearInterval(t); location.reload(); } } catch (e) {} }, 1500);
+}
+function mainKey() { return S.page === 'project' ? S.chatKey : S.page === 'task' ? 'task:' + S.task : S.page; }
+function openPeer(k) { if (k.startsWith('task:')) return pickTask(k.slice(5)); if (k.startsWith('rq:')) { const [, p, r] = k.split(':'); S.page = 'project'; S.proj = p; S.tab = 'results'; S.openRq = r; S.chatKey = k; return loadProject().then(renderSide); } if (k === 'builder' || k === 'compute') return go(k); if (k.startsWith('orch:')) { pickProject(k.slice(5)); } }
+async function restartServer(b) { const r = await api('/api/restart', {}); b.textContent = r.waiting_for && r.waiting_for.length ? 'Restart after: ' + r.waiting_for.join(', ') : 'Restarting…'; }
+
+// ---------- formatting
+function fmt(v, f) {
+  if (v === null || v === undefined || v === '') return '–';
+  if (typeof v !== 'number' || !f) return esc(v);
+  const m = /^(,)?(?:\.(\d+))?([dfe%])?$/.exec(f); if (!m) return esc(v);
+  const comma = !!m[1], dp = m[2] !== undefined ? +m[2] : (m[3] === 'd' ? 0 : undefined), t = m[3];
+  let x = t === '%' ? v * 100 : v;
+  let s = dp !== undefined ? x.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp, useGrouping: comma })
+                           : x.toLocaleString('en-US', { useGrouping: comma, maximumFractionDigits: 6 });
+  return esc(s + (t === '%' ? '%' : ''));
+}
+function tableHTML(t) {
+  const cols = t.columns || [], f = t.format || [];
+  return `<div class="tblbox"><table class="tbl"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(t.rows || []).slice(0, 60).map((r) => `<tr>${r.map((v, i) => `<td>${fmt(v, f[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${(t.rows || []).length > 60 ? `<div class="hint">${t.rows.length - 60} more rows</div>` : ''}`;
+}
+function md(src, base, chat) {
+  let text = String(src || '');
+  if (!chat) text = text.replace(/\{[#.][^}\n]*\}/g, '');
+  const lines = text.split('\n');
+  let out = [], code = null, list = null, tbl = [], quote = [], para = [];
+  const inline = (s) => esc(s)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, a, p) => base ? `<figure style="margin:8px 0"><img src="${base}/${p.replace(/\.pdf$/, '.png')}" alt="${a}"><figcaption class="cap">${a}</figcaption></figure>` : `<code>${p}</code>`)
+    .replace(/`([^`]+)`/g, (m, c) => `<code>${c.replace(/\*/g, '&#42;').replace(/_/g, '&#95;')}</code>`)
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>')
+    .replace(/~~([^~]+)~~/g, '<s>$1</s>')
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  const flushP = () => { if (para.length) { out.push(`<p>${para.map(inline).join(chat ? '<br>' : ' ')}</p>`); para = []; } };
+  const flushL = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  const flushT = () => { if (tbl.length) { const rows = tbl.filter((r) => !/^\|[\s:|-]+\|$/.test(r)).map((r) => r.replace(/^\||\|$/g, '').split('|')); out.push(`<div class="tblbox"><table class="tbl">${rows.map((r, i) => `<tr>${r.map((c) => i ? `<td${/^[-+~≈]?[\d.,]+\s*(%|h|x|×|GB|M|B|k)?$/.test(c.trim()) ? ' class="num"' : ''}>${inline(c.trim())}</td>` : `<th>${inline(c.trim())}</th>`).join('')}</tr>`).join('')}</table></div>`); tbl = []; } };
+  const flushQ = () => { if (quote.length) { out.push(`<blockquote>${md(quote.join('\n'), base, chat)}</blockquote>`); quote = []; } };
+  const flush = () => { flushP(); flushL(); flushT(); flushQ(); };
+  for (const l of lines) {
+    const f = /^\s*```(\S*)/.exec(l);
+    if (f) { if (code === null) { flush(); code = []; out.push(`<pre class="mono codeblk">${f[1] ? `<span class="lang">${esc(f[1])}</span>` : ''}`); } else { out[out.length - 1] += code.map(esc).join('\n') + '</pre>'; code = null; } continue; }
+    if (code !== null) { code.push(l); continue; }
+    if (!chat && (/^:::/.test(l) || /^\{\{</.test(l))) continue;
+    if (/^\s*(---|\*\*\*)\s*$/.test(l)) { flush(); if (chat) out.push('<hr>'); continue; }
+    if (/^\s*\|.*\|\s*$/.test(l)) { flushP(); flushL(); flushQ(); tbl.push(l.trim()); continue; } else flushT();
+    const q = /^\s*>\s?(.*)/.exec(l); if (q) { flushP(); flushL(); quote.push(q[1]); continue; } else flushQ();
+    const h = /^(#{1,6})\s+(.*)/.exec(l);
+    if (h) { flush(); const n = Math.min(h[1].length + (chat ? 2 : 1), 6); out.push(`<h${n}>${inline(h[2])}</h${n}>`); continue; }
+    const li = /^\s*[-*+]\s+(.*)/.exec(l), ol = /^\s*\d+[.)]\s+(.*)/.exec(l);
+    if (li || ol) { flushP(); const t = li ? 'ul' : 'ol'; if (list !== t) { flushL(); out.push(`<${t}>`); list = t; }
+      const item = (li || ol)[1].replace(/^\[( |x)\]\s+/i, (m, x) => x.trim() ? '☑ ' : '☐ '); out.push(`<li>${inline(item)}</li>`); continue; }
+    if (list && /^\s{2,}\S/.test(l)) { out[out.length - 1] = out[out.length - 1].replace(/<\/li>$/, ' ' + inline(l.trim()) + '</li>'); continue; }
+    if (!l.trim()) { flushP(); flushL(); continue; }
+    flushL(); para.push(l);
+  }
+  if (code !== null) out[out.length - 1] += code.map(esc).join('\n') + '</pre>';
+  flush();
+  return out.join('\n');
+}
+const statusClass = (s) => ({ done: 'b-done', complete: 'b-done', running: 'b-running', planned: 'b-planned', obsolete: 'b-obsolete', 'handed-back': 'b-needs' }[s] || 'b-planned');
+
+// ---------- data
+async function loadProjects() {
+  [S.projects, S.tasks] = await Promise.all([api('/api/projects'), api('/api/tasks')]);
+  if (S.page === 'task' && !S.tasks.some((x) => x.id === S.task)) S.page = 'project';
+  const want = new URLSearchParams(location.search).get('p') || localStorage.getItem('proj');
+  if (!S.proj && S.projects.length) S.proj = S.projects.some((p) => p.name === want) ? want : S.projects[0].name;
+  renderSide();
+  await loadProject();
+}
+async function loadProject() {
+  localStorage.setItem('proj', S.proj);
+  S.P = await api('/api/project/' + S.proj);
+  S.chatKey = S.chatKey && S.chatKey.includes(':' + S.proj) ? S.chatKey : 'orch:' + S.proj;
+  if (S.page === 'project') { render(); refreshChat(S.chatKey); } else renderAgentPage();
+}
+async function pollProject() {
+  // Keep the open project fresh: works finishing, new works, hand-backs (status.json), new RQs/Ops/ideas.
+  if (S.page !== 'project' || !S.proj || document.hidden) return;
+  const proj = S.proj, P = await api('/api/project/' + proj);
+  if (S.proj !== proj || !P || P.error) return;
+  const sig = (x) => JSON.stringify([(x.works || []).map((w) => [w.id, w.status, w.short, w.title, (w.jobs || []).length]), x.rqs, x.ideas_md && x.ideas_md.length]);
+  if (S.P && sig(P) === sig(S.P)) return;
+  const changed = new Set((P.works || []).filter((w) => { const o = (S.P.works || []).find((x) => x.id === w.id); return !o || JSON.stringify(o) !== JSON.stringify(w); }).map((w) => w.id));
+  changed.forEach((id) => delete S.works[id]);  // re-fetch an open card if its work changed
+  S.P = P;
+  const ta = document.activeElement; if (ta && ta.tagName === 'TEXTAREA' && ta.id === 'rqdraft') return;  // don't redraw under a draft being edited
+  render();
+}
+async function loadApprovals() {
+  const a = await api('/api/approvals'); const before = (S.approvals || []).filter((r) => r.status === 'pending').length;
+  S.approvals = Array.isArray(a) ? a : []; const n = S.approvals.filter((r) => r.status === 'pending').length;
+  if (n !== before) { renderAlerts(); if (S.page === 'compute') renderAgentPage(); }
+  if (S.focus === '#approvals') openApprovals();
+}
+function apprBtn() {
+  const n = (S.approvals || []).filter((r) => r.status === 'pending').length;
+  return `<button class="btn apprbtn ${n ? 'hot' : ''}" title="${n ? n + ' job request(s) need your OK' : 'No job requests waiting'}" onclick="openApprovals()"><svg viewBox="0 0 16 16"><path d="M8 1.8l6.4 11.2H1.6z"/><path d="M8 6.3v3.3M8 11.4h.01"/></svg>${n ? `<span class="apprn">${n}</span>` : ''}</button>`;
+}
+function openApprovals() {
+  const f = $('#focus'); S.focus = '#approvals'; f.style.display = 'flex'; f.onclick = () => { f.style.display = 'none'; f.innerHTML = ''; S.focus = null; };
+  const pend = (S.approvals || []).filter((r) => r.status === 'pending'), done = (S.approvals || []).filter((r) => r.status !== 'pending').slice(-8).reverse();
+  const row = (k, v) => v === undefined || v === null || v === '' ? '' : `<div><span class="hint" style="display:inline-block;min-width:110px">${esc(k)}</span>${esc(v)}</div>`;
+  const card = (r) => `<div class="apprcard"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(r.why || r.id)}</b><span class="mono hint">${esc(r.id)}</span></div>
+    ${row('requested by', r.requested_by)}${row('cluster', [r.cluster, r.partition].filter(Boolean).join(' · '))}${row('GPUs', [r.gpus, r.gpu_type].filter((x) => x !== undefined && x !== '').join(' × '))}
+    ${row('time limit', r.time_limit)}${row('est. GPU-hours', r.est_gpu_hours)}${row('where', r.where)}${row('writes', Array.isArray(r.writes) ? r.writes.join(', ') : r.writes)}${row('asked', (r.t || '').replace('T', ' ').slice(0, 16))}
+    <pre class="codeblk" style="max-height:220px;overflow:auto;white-space:pre-wrap">${esc(r.command || r.script || '')}</pre>
+    <div style="display:flex;gap:8px;align-items:center"><input id="rr-${esc(r.id)}" placeholder="Reason (optional, for Reject)" style="flex:1;border:1px solid #D5D9DE;border-radius:7px;padding:6px 8px;font:inherit">
+      <button class="btn" onclick="decideAppr('${esc(r.id)}','reject')">Reject</button><button class="btn go" onclick="decideAppr('${esc(r.id)}','approve')">Approve</button></div></div>`;
+  f.innerHTML = `<section class="card newdlg" style="width:720px;max-height:calc(100vh - 60px);overflow:auto" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:15px">Job requests</b><button class="ghost" onclick="$('#focus').onclick()" aria-label="Close">×</button></div>
+    <div class="hint">From the compute agent. Your decision goes to the compute chat as your own message.</div>
+    ${pend.map(card).join('') || '<div class="hint">Nothing is waiting for you.</div>'}
+    ${done.length ? `<details><summary class="kv" style="cursor:pointer">Decided recently</summary>${done.map((r) => `<div class="hint"><b>${esc(r.status)}</b> ${esc((r.decided_t || '').slice(5, 16).replace('T', ' '))} · ${esc(r.why || r.id)}</div>`).join('')}</details>` : ''}</section>`;
+}
+async function decideAppr(id, decision) {
+  const reason = ($('#rr-' + CSS.escape(id)) || {}).value || '';
+  const r = await api('/api/approval', { id, decision, reason }); if (r.error) return alert(r.error);
+  await loadApprovals(); openApprovals();
+}
+async function loadUnread(u) {
+  // Replies from automatic turns (a job ended): banner + browser notification + tab title, until opened.
+  u = u || await api('/api/unread');
+  for (const k of Object.keys(u)) if (chatVisible(k)) { delete u[k]; refreshChat(k); }  // on screen: read now (the fetch clears it on the server)
+  const before = S.unread, fresh = before ? Object.keys(u).filter((k) => !before[k]) : [];
+  const same = before && Object.keys(u).sort().join() === Object.keys(before).sort().join(); S.unread = u;
+  if (fresh.length && 'Notification' in window && Notification.permission === 'granted')
+    fresh.forEach((k) => { const n = new Notification('Research Desk: ' + unreadLabel(k), { body: 'New reply. Click to open.', tag: k }); n.onclick = () => { window.focus(); openUnread(k); }; });
+  renderAlerts();
+  if (same) return;
+  renderSide();
+  if (S.page === 'project' && S.P && $('#view') && ['works', 'results'].includes(S.tab)) render();
+}
+function chatVisible(k) {
+  if (document.hidden) return false;
+  return ($('#mainchat') && mainKey() === k) || (S.drawer && S.drawer.key === k && $('#dchat')) || (S.floats && S.floats[k]) || S.focus === k;
+}
+function unreadLabel(k) { const p = k.split(':'); if (p[0] === 'orch') return `${p[1]} orchestrator`; if (k === 'compute') return 'Compute agent'; if (k === 'builder') return 'Builder'; return p[0] === 'work' ? `${p[2]} (${p[1]})` : p[0] === 'rq' ? `${itemName(itemById(p[2])) || p[2]} (${p[1]})` : p[0] === 'task' ? 'task ' + ((S.tasks.find((x) => x.id === p[1]) || {}).title || p[1]) : k; }
+function openUnread(k) {
+  const p = k.split(':');
+  if (p[0] === 'work') { S.page = 'project'; localStorage.setItem('page', 'project'); S.proj = p[1]; S.tab = 'works'; S.open = p[2]; S.chatKey = k; S.works = {}; return loadProject().then(() => { renderSide(); refreshChat(k); }); }
+  if (p[0] === 'compute' || p[0] === 'builder') return go(p[0]);
+  return openPeer(k);
+}
+function renderAlerts() {
+  const ks = Object.keys(S.unread || {}).filter((k) => !(S.dismissed || {})[k]);
+  document.title = (ks.length ? `(${ks.length}) ` : '') + (needsLogin().length ? '● Log in needed · ' : '') + 'Research Desk';
+  let el = $('#alerts'); if (!el) { document.body.insertAdjacentHTML('beforeend', '<div id="alerts"></div>'); el = $('#alerts'); }
+  const np = (S.approvals || []).filter((r) => r.status === 'pending').length;
+  el.innerHTML = (np ? `<div class="alert1" style="border-left-color:#E5484D"><span class="newdot" style="margin:0;background:#E5484D"></span><span style="flex:1"><b>${np} job request${np > 1 ? 's' : ''}</b> need${np > 1 ? '' : 's'} your OK</span><button class="btn go" onclick="openApprovals()">Review</button></div>` : '') + ks.map((k) => `<div class="alert1"><span class="newdot" style="margin:0"></span><span style="flex:1;min-width:0"><b>${esc(unreadLabel(k))}</b> has a new reply <span class="hint">${esc((S.unread[k] || '').slice(11, 16))}</span></span>
+    <button class="btn go" onclick="openUnread('${k}')">Open</button><button class="ghost" aria-label="Dismiss" title="Hide this banner (the dot stays until you open the chat)" onclick="(S.dismissed=S.dismissed||{})['${k}']=1;renderAlerts()">×</button></div>`).join('')
+    + (ks.length && 'Notification' in window && Notification.permission === 'default' ? `<div class="alert1 hint" style="background:#F7F8FA"><span style="flex:1">Also get a desktop notification for these?</span><button class="btn" onclick="Notification.requestPermission().then(renderAlerts)">Turn on</button></div>` : '');
+}
+async function loadClusters() { const [r, u] = await Promise.all([api('/api/clusters'), api('/api/unread')]);
+  await loadUnread(u || {});
+  if (S.page === 'builder' && $('#mech')) renderBuilderMech();
+  S.clusters = r.state || {}; S.cfg = r.config || {}; S.logins = r.logins || {}; renderSide();
+  if (Object.values(S.logins).some((l) => l.state === 'waiting')) { clearTimeout(S.loginT); S.loginT = setTimeout(loadClusters, 2500); } }
+async function login(cid) { S.logins = S.logins || {}; S.logins[cid] = { state: 'waiting' }; renderSide(); await api('/api/login', { cluster: cid }); loadClusters(); }
+async function loginAll() { for (const [id, c] of Object.entries(S.cfg)) { const st = (S.clusters[id] || {}).state; if (!c.disabled && (st !== 'connected' || gwNeeded(id))) await api('/api/login', { cluster: id }); } loadClusters(); }
+const IC = {
+  term: '<svg viewBox="0 0 16 16"><path d="M3 4.5l3.5 3.5L3 11.5M8 12h5"/></svg>',
+  code: '<svg viewBox="0 0 16 16"><path d="M5.5 4L1.5 8l4 4M10.5 4l4 4-4 4"/></svg>',
+  off: '<svg viewBox="0 0 16 16"><path d="M8 1.8v5.4M4.6 3.9a5 5 0 1 0 6.8 0"/></svg>',
+  key: '<svg viewBox="0 0 16 16"><circle cx="5" cy="10.5" r="2.8"/><path d="M7 8.5l6.5-6.5M11 4.5l1.8 1.8M9.4 6.1l1.4 1.4"/></svg>',
+  wait: '<svg viewBox="0 0 16 16" class="spin"><path d="M8 2a6 6 0 1 1-6 6"/></svg>',
+  refresh: '<svg viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11.8 4M13.5 2v3h-3"/></svg>',
+  all: '<svg viewBox="0 0 16 16"><circle cx="4.5" cy="10.5" r="2.3"/><path d="M6.2 8.8L11 4M9.5 5.5l1.4 1.4"/><path d="M13 9v5M10.5 11.5h5"/></svg>',
+};
+function vscode(host, path) { return `vscode://vscode-remote/ssh-remote+${encodeURIComponent(host)}${path}`; }
+function hostCid(host) { return Object.keys(S.cfg).find((k) => S.cfg[k].host === host || k === host) || host; }
+function vsBtn(host, path, label) {
+  const cid = hostCid(host); if (cid === 'babel') return `<span class="hint" title="Babel: VS Code needs a compute-node session (not built yet)">${esc(label)}: Babel needs a job session</span>`;
+  const on = (S.clusters[cid] || {}).state === 'connected';
+  return `<a class="chip" style="text-decoration:none;${on ? '' : 'opacity:.5'}" href="${vscode((S.cfg[cid] || {}).host || host, path)}" title="${on ? 'Opens VS Code Remote-SSH over the shared connection' : 'Log in to ' + esc(cid) + ' first'}">${esc(label)}</a>`;
+}
+async function term(cid) { const r = await api('/api/terminal', { cluster: cid }); if (r.error) alert(r.error); }
+async function logout(cid) { if (!confirm('Close the shared connection to ' + S.cfg[cid].name + '? Workers there stop until you log in again.')) return; await api('/api/logout', { cluster: cid }); loadClusters(); }
+async function workDetail(id) { if (!S.works[id]) S.works[id] = await api(`/api/project/${S.proj}/work/${id}`); return S.works[id]; }
+
+// ---------- sidebar
+const NEW = '<span class="newdot" title="New reply from an automatic turn (a job ended)"></span>';
+function unreadFor(prefix) { return Object.keys(S.unread || {}).some((k) => k === prefix || k.startsWith(prefix + ':')); }
+function gwNeeded(id) { const c = S.cfg[id] || {}, st = S.clusters[id] || {}; return !!c.gateway && ['connected', 'stale'].includes(st.state) && !['running', 'pending', 'configuring'].includes((st.gateway || {}).state); }
+function needsLogin() { return Object.entries(S.cfg).filter(([id, c]) => !c.disabled && (!['connected', 'stale'].includes((S.clusters[id] || {}).state) || gwNeeded(id))).map(([id]) => id); }
+function clState(id) { const c = S.cfg[id] || {}; return (S.clusters[id] || {}).state || (c.disabled ? 'disabled' : 'unknown'); }
+function clColor(st) { return st === 'connected' ? '#22A06B' : st === 'stale' ? '#E5A50A' : st === 'disabled' ? '#8A919B' : '#E5484D'; }
+function go(page) { S.page = page; localStorage.setItem('page', page); renderSide(); if (page === 'project') render(); else renderAgentPage(); }
+function taskBtn(x) { return `<button class="proj ${S.page === 'task' && x.id === S.task ? 'on' : ''}" onclick="pickTask('${x.id}')"><span>${esc(x.title)}${unreadFor('task:' + x.id) ? NEW : ''}<small>${x.where === 'local' ? 'this Mac' : esc(x.where)}${x.status === 'done' ? ' · done' : ''}</small></span></button>`; }
+function pickTask(id) { S.page = 'task'; S.task = id; localStorage.setItem('page', 'task'); localStorage.setItem('task', id); renderSide(); renderTaskPage(); }
+function renderTaskPage() {
+  const x = S.tasks.find((y) => y.id === S.task); if (!x) return go('project');
+  $('#hdr').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:12px"><div><h1>${esc(x.title)}</h1><div class="hint">Task · runs ${x.where === 'local' ? 'on this Mac' : 'on ' + esc(x.where)} in <span class="mono">${esc(x.cwd)}</span> · started ${esc((x.created || '').slice(0, 10))}</div></div>
+    <span style="display:flex;gap:8px">${x.where !== 'local' ? vsBtn((S.cfg[x.where] || {}).host || x.where, x.cwd.startsWith('~') ? '' : x.cwd, 'VS Code') : ''}${x.status === 'done' ? `<button class="btn" onclick="taskSet({status:'open'})">Reopen</button>` : `<button class="btn go" onclick="taskSet({status:'done'})">Done: archive</button>`}</span></div>`;
+  $('#view').innerHTML = `<div class="content split" style="${S.chatw ? '--chatw:' + S.chatw : ''}"><section class="col" id="mech">
+      <article class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:8px"><div class="kv">Notes</div>
+        <textarea id="tnotes" style="min-height:220px;resize:vertical;border:1px solid #D5D9DE;border-radius:8px;padding:9px 11px;font:inherit" placeholder="What this task is for, what is done, anything to remember. The agent sees these notes." onblur="taskSet({notes:this.value})">${esc(x.notes || '')}</textarea>
+        <div class="hint">Saved when you click away. The chat and notes live on this Mac (local/tasks, local/chats). ${x.where !== 'local' ? 'Files the agent changes are on ' + esc(x.where) + '.' : ''}</div></article></section>
+    <div class="splitter" title="Drag to resize the chat" onmousedown="startSplit(event)"></div><section class="card chat" id="mainchat"></section></div>`;
+  fitPanes(); refreshChat('task:' + x.id);
+}
+async function taskSet(ch) {
+  const x = S.tasks.find((y) => y.id === S.task); if (!x || (ch.notes !== undefined && ch.notes === x.notes)) return;
+  const r = await api('/api/task/update', { id: x.id, ...ch }); if (r.error) return alert(r.error);
+  Object.assign(x, r); renderSide(); if (ch.status) renderTaskPage();
+}
+function newDialog(kind) {
+  const f = $('#focus'); S.focus = null; f.style.display = 'flex'; f.onclick = () => { f.style.display = 'none'; f.innerHTML = ''; };
+  const places = ['local', ...Object.keys(S.cfg).filter((k) => !S.cfg[k].disabled)];
+  f.innerHTML = `<section class="card newdlg" onclick="event.stopPropagation()">
+    <nav class="tabs" style="margin:0 0 6px">${[['project', 'Research project'], ['task', 'Task']].map(([k, l]) => `<button class="tab ${k === kind ? 'on' : ''}" onclick="newDialog('${k}')">${l}</button>`).join('')}</nav>
+    ${kind === 'project' ? `<div class="hint">A long project: works, results, paper. The app makes the folder, a private GitHub repo <span class="mono">rd-&lt;name&gt;</span>, and the clone on Delta/DeltaAI.</div>
+      <label>Name <span class="hint">(short, lowercase: e.g. owsm_v6)</span><input id="nname" class="mono"></label>
+      <label>Title<input id="ntitle"></label>
+      <label>Sections <span class="hint">(optional, one per line)</span><textarea id="nsecs" rows="4"></textarea></label>`
+    : `<div class="hint">A one-off job: a code change, a cluster cleanup, a quick check. One agent, one chat, no repo. Archive it when done.</div>
+      <label>What is it?<input id="ntitle" placeholder="e.g. clean old exp/ trees on Delta"></label>
+      <label>Runs on<select id="nwhere">${places.map((k) => `<option value="${k}">${k === 'local' ? 'this Mac' : esc(S.cfg[k].name)}</option>`).join('')}</select></label>
+      <label>In folder <span class="hint">(blank = home; e.g. an espnet clone)</span><input id="ncwd" class="mono" placeholder="~"></label>`}
+    <div id="nmsg" class="hint"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn" onclick="$('#focus').onclick()">Cancel</button><button class="btn go" id="nbtn" onclick="createNew('${kind}')">Create</button></div></section>`;
+  $('#ntitle', f) && (kind === 'project' ? $('#nname') : $('#ntitle')).focus();
+}
+async function createNew(kind) {
+  const b = $('#nbtn'), m = $('#nmsg'); b.disabled = true; b.textContent = kind === 'project' ? 'Creating repo and clones…' : 'Creating…';
+  const r = kind === 'project'
+    ? await api('/api/project/new', { name: $('#nname').value.trim(), title: $('#ntitle').value.trim(), sections: $('#nsecs').value.split('\n') })
+    : await api('/api/task/new', { title: $('#ntitle').value, where: $('#nwhere').value, cwd: $('#ncwd').value.trim() });
+  if (r.error) { m.innerHTML = '<b style="color:#B42318">' + esc(r.error) + '</b>'; b.disabled = false; b.textContent = 'Create'; return; }
+  if (kind === 'task') { $('#focus').onclick(); S.tasks.unshift(r); return pickTask(r.id); }
+  m.innerHTML = r.steps.map((s) => '✓ ' + esc(s)).join('<br>'); b.textContent = 'Open project'; b.disabled = false;
+  b.onclick = async () => { $('#focus').onclick(); await loadProjects(); pickProject(r.name); };
+}
+function projLabel(p) {
+  // Collapsed-sidebar label: project.json "label" if set, else the name before "_"/"-": up to 4 letters in capitals (CTC, OWSM), longer ones cut to 6 (Contam).
+  if (p.label) return p.label;
+  const b = p.name.split(/[_-]/)[0];
+  return b.length <= 4 ? b.toUpperCase() : b[0].toUpperCase() + b.slice(1, 6);
+}
+function renderSide() {
+  const el = $('#side'); el.className = S.side ? '' : 'hidden';
+  const need = needsLogin();
+  renderAlerts();
+  const dots = Object.keys(S.cfg).map((id) => `<span title="${esc(S.cfg[id].name)}: ${clState(id)}" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--sidemuted)"><span class="dot" style="background:${clColor(clState(id))}"></span>${esc(S.cfg[id].name)}</span>`).join('');
+  const red = need.length ? `<span class="reddot" title="Log in needed: ${need.map((i) => S.cfg[i].name).join(', ')}"></span>` : '';
+  el.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;align-self:stretch"><span class="full" style="font-weight:600">Research Desk</span>
+      <button aria-label="${S.side ? 'Hide' : 'Show'} sidebar" onclick="S.side=!S.side;localStorage.setItem('side',S.side?'1':'0');renderSide()" style="position:relative;width:34px;height:34px;border:0;border-radius:6px;background:#22262D;color:#C9CDD3">${S.side ? '«' : '»'}</button></div>
+    <div class="rail">
+      ${S.projects.map((p) => `<button class="railbtn proj1 ${S.page === 'project' && p.name === S.proj ? 'on' : ''}" title="${esc(p.title)}" aria-label="${esc(p.title)}" onclick="pickProject('${p.name}')"><span class="ini">${esc(projLabel(p))}</span>${unreadFor('orch:' + p.name) || unreadFor('work:' + p.name) || unreadFor('rq:' + p.name) ? NEW : ''}</button>`).join('')}
+      <div style="height:10px"></div>
+      <button class="railbtn ${S.page === 'compute' ? 'on' : ''}" title="Compute${need.length ? ': log in needed (' + need.map((i) => S.cfg[i].name).join(', ') + ')' : ''}" aria-label="Compute" onclick="go('compute')"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4" rx="1"/><rect x="2.5" y="9.5" width="11" height="4" rx="1"/><path d="M5 4.5h.01M5 11.5h.01"/></svg>${red}${unreadFor('compute') ? NEW : ''}</button>
+      <button class="railbtn ${S.page === 'builder' ? 'on' : ''}" title="Builder" aria-label="Builder" onclick="go('builder')"><svg viewBox="0 0 16 16"><path d="M10.5 2.5a3 3 0 0 0-3.4 4L2.5 11.1l2.4 2.4 4.6-4.6a3 3 0 0 0 4-3.4l-1.8 1.8-1.9-.5-.5-1.9z"/></svg></button>
+    </div>
+    <div class="full" style="display:flex;flex-direction:column;gap:4px"><div class="lab" style="padding:0 6px 4px;display:flex;justify-content:space-between;align-items:center">Projects<button class="addbtn" title="New project" aria-label="New project" onclick="newDialog('project')">+</button></div>
+      ${S.projects.map((p) => `<button class="proj ${S.page === 'project' && p.name === S.proj ? 'on' : ''}" onclick="pickProject('${p.name}')"><span style="min-width:0" title="${esc(p.title)}">${esc(projLabel(p))}${unreadFor('orch:' + p.name) || unreadFor('work:' + p.name) || unreadFor('rq:' + p.name) ? NEW : ''}<small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.title)}</small></span></button>`).join('')}</div>
+    <div class="full" style="display:flex;flex-direction:column;gap:4px"><div class="lab" style="padding:0 6px 4px;display:flex;justify-content:space-between;align-items:center">Tasks<button class="addbtn" title="New task" aria-label="New task" onclick="newDialog('task')">+</button></div>
+      ${S.tasks.filter((x) => x.status !== 'done').map(taskBtn).join('') || '<span class="hint" style="padding:0 6px;color:var(--sidemuted)">None open.</span>'}
+      ${S.tasks.some((x) => x.status === 'done') ? `<details ${S.page === 'task' && (S.tasks.find((x) => x.id === S.task) || {}).status === 'done' ? 'open' : ''}><summary class="lab" style="padding:6px 6px;cursor:pointer">Archived (${S.tasks.filter((x) => x.status === 'done').length})</summary>${S.tasks.filter((x) => x.status === 'done').map(taskBtn).join('')}</details>` : ''}</div>
+    <div class="full" style="flex:1"></div>
+    <div class="full" style="display:flex;flex-direction:column;gap:6px"><div class="lab" style="padding:0 6px 2px">Agents</div>
+      <button class="proj ${S.page === 'compute' ? 'on' : ''}" onclick="go('compute')" style="position:relative"><span>Compute ${red}${unreadFor('compute') ? NEW : ''}<small>clusters, logins, queues, sbatch scripts</small><span style="display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px">${dots}</span></span></button>
+      ${need.length ? `<button class="sidebtn" style="border-color:#E5484D" onclick="loginAll()"><span>${IC.key.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:1.6"')} Log in: ${need.map((i) => esc(S.cfg[i].name)).join(', ')}<small>opens Terminal for password + Duo</small></span></button>` : ''}
+      <button class="proj ${S.page === 'builder' ? 'on' : ''}" onclick="go('builder')"><span>Builder<small>this app: structure, repos, sync</small></span></button>
+    </div>`;
+  if (S.page === 'compute' && $('#mech')) { const m = $('#mech'), top = m.scrollTop; renderComputeMech(); m.scrollTop = top; }
+}
+
+function j0(x) { return /^\d{4}-/.test(x); }
+async function pollNow(b) { b.innerHTML = IC.wait; await api('/api/poll', {}); await loadClusters(); }
+function pickProject(n) { S.page = 'project'; localStorage.setItem('page', 'project'); S.proj = n; S.open = null; S.openRq = null; S.works = {}; S.items = {}; S.chatKey = 'orch:' + n; loadProject(); renderSide(); }
+
+// ---------- header + views
+function render() {
+  if (S.page !== 'project') return renderAgentPage();
+  const P = S.P;
+  $('#hdr').innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+    <div><h1>${esc(P.title)}</h1><div class="hint">${esc(P.name)} · ${rqsOf('open').length} open RQs · ${rqsOf('concluded').length} concluded · ${opsAll().length} ops · ${activeWorks().length} active works</div></div></div>
+    <nav class="tabs">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${id === 'works' && needsYou().length ? NEW : ''}</button>`).join('')}</nav>`;
+  if (['works', 'results', 'ideas'].includes(S.tab)) return renderWorks();
+  if (S.tab === 'paper') return renderPaper();
+  if (S.tab === 'log') return ($('#view').innerHTML = `<div class="content"><div class="card md" style="max-height:none;flex:1">${md(P.log || '(see log.md)', '')}</div></div>`, loadLog());
+}
+async function loadLog() { const r = await fetch(`/files/${S.proj}/log.md`); const t = r.ok ? await r.text() : 'No log.md'; if (S.tab === 'log') $('#view .md').innerHTML = md(t, `/files/${S.proj}`); }
+
+const ACTIVE = ['running', 'planned', 'handed-back', 'queued'];
+const JOB_LIVE = (j) => {
+  if (!j || typeof j !== 'object') return false;
+  // live = really in a Slurm queue. Planned entries without a Slurm id never count.
+  const id = String(j.slurm_id || ''); if (!id) return false;
+  const cs = S.clusters[j.cluster || 'delta'];
+  if (cs && cs.state === 'connected') return (cs.jobs || []).some((q) => q.id === id || q.id.startsWith(id + '_'));
+  return ['submitted', 'running', 'pending', 'queued', 'RUNNING', 'PENDING'].includes(j.state);
+};
+const WORK_DONE = (w) => ['done', 'complete', 'completed', 'obsolete'].includes(w.status);
+function workName(w) { return w.short || w.title || w.id; }
+function itemName(r) { return r ? (r.title || r.question) : ''; }
+function itemById(id) { return (S.P && S.P.rqs || []).find((r) => r.id === id); }
+function opsAll() { return (S.P.rqs || []).filter((r) => r.type === 'op'); }
+function opBadge(st) { return { 'in progress': 'b-running', done: 'b-done' }[st] || ''; }
+function opLine(r) {
+  const v = r.version, ch = r.checks || [], ok = ch.filter((c) => c.ok).length;
+  return `${v ? `<b class="mono">${esc(v.label)}</b> <span class="mono hint">${esc(v.path)}${v.commit ? ' @' + esc(String(v.commit).slice(0, 9)) : ''}</span>` : '<span class="hint">no version yet</span>'}
+    ${ch.length ? ` · <span style="color:${ok === ch.length ? '#166534' : '#B42318'}">checks ${ok}/${ch.length}</span>` : ''}${(r.consumers || []).length ? ` · used by ${r.consumers.map((c) => esc(itemById(c.id) ? itemName(itemById(c.id)) : (S.P.works.find((w) => w.id === c.id) ? workName(S.P.works.find((w) => w.id === c.id)) : c.id)) + (c.version ? ' (' + esc(c.version) + ')' : '')).join(', ')}` : ''}`;
+}
+function opCard(r, mode) {
+  // Same compact format on Works and Results: title, (summary line), works lines; details when opened.
+  const open = S.openRq === r.id, ws = S.P.works.filter((w) => (r.works || []).includes(w.id)), c = r.cost || {};
+  const body = open ? `<div class="body">
+    <div style="font-size:12px">${opLine(r)}</div>
+    ${(r.checks || []).length ? `<div><div class="kv">Acceptance checks (${esc((r.version || {}).label || '')})</div>${r.checks.map((x) => `<div>${x.ok ? '✓' : '✗'} <b>${esc(x.name)}</b> <span class="hint">${esc(x.note || '')}</span></div>`).join('')}</div>` : ''}
+    ${Object.keys(c).length ? `<div><div class="kv">Cost</div><div>${Object.entries(c).map(([k, v]) => `${esc(k)} <b>${esc(v)}</b>`).join(' · ')}</div></div>` : ''}
+    ${(r.versions || []).length ? `<details><summary class="kv" style="cursor:pointer">Earlier versions (${r.versions.length})</summary>${r.versions.map((v) => `<div class="mono" style="font-size:12px">${esc(v.label)} ${esc(v.path)} ${v.commit ? '@' + esc(String(v.commit).slice(0, 9)) : ''} <span class="hint">${esc((v.t || '').slice(0, 10))}</span></div>`).join('')}</details>` : ''}
+    <div><div class="kv">Insights</div>${r.notes ? `<div class="md" style="max-height:240px">${md(r.notes, '')}</div>` : '<span class="hint">No insights yet. The chat records one per result.</span>'}</div>
+    <div style="display:flex;gap:6px;justify-content:flex-end">${['in progress', 'done'].filter((s) => s !== r.status).map((s) => `<button class="btn" onclick="rqApi({op:'set',id:'${r.id}',status:'${s}'}).then(render)">Mark ${s}</button>`).join('')}</div></div>` : '';
+  const sub = mode === 'results' ? `<div class="psub">${r.version ? `${esc(r.version.label)} · <span class="mono">${esc(r.version.path)}</span>` : 'no version recorded'}</div>` : '';
+  return plainBox(r, 'op', sub, body, ws);
+}
+function plainBox(r, kind, sub, body, ws) {
+  S._boxId = r.id;
+  const open = S.openRq === r.id;
+  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="openRq('${r.id}')" role="button" aria-expanded="${open}">${esc(itemName(r))}${(S.unread || {})[`rq:${S.proj}:${r.id}`] ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
+}
+function rqsOf(st) { return (S.P.rqs || []).filter((r) => r.status === st); }
+function rqOfWork(id) { return (S.P.rqs || []).find((r) => (r.works || []).includes(id)); }
+function needsYou() { return S.P.works.filter((w) => (S.unread || {})['work:' + S.proj + ':' + w.id]); }
+function activeWorks() { return S.P.works.filter((w) => ACTIVE.includes(w.status) || (w.jobs || []).some(JOB_LIVE) || (S.unread || {})['work:' + S.proj + ':' + w.id]); }
+function pickTab(id) { S.tab = id; S.open = null; S.pcolTop = 0; S.chatKey = S.openRq ? `rq:${S.proj}:${S.openRq}` : 'orch:' + S.proj; render(); refreshChat(S.chatKey); }
+function fitPanes() {
+  // The left column and the chat each scroll on their own, filling the window below the header.
+  const v = $('#view'); if (!v) return;
+  document.documentElement.style.setProperty('--paneh', Math.max(420, innerHeight - v.offsetTop) + 'px');
+}
+addEventListener('resize', fitPanes);
+function splitView(left) {
+  $('#view').innerHTML = `<div class="content split" style="${S.chatw ? '--chatw:' + S.chatw : ''}"><section class="col" id="pcol">${left}</section>
+    <div class="splitter" title="Drag to resize the chat" onmousedown="startSplit(event)"></div><section class="card chat" id="mainchat"></section></div>`;
+  const top = S.pcolTop || 0; fitPanes(); $('#pcol').scrollTop = top; $('#pcol').onscroll = (e) => (S.pcolTop = e.target.scrollTop);
+  renderChat($('#mainchat'), S.chatKey, true);
+  if (S.open) fillWork(S.open);
+}
+function renderWorks() {
+  // Works is where the project is organised: every RQ and Op with all its works, ideas, and the add controls.
+  if (S.tab === 'results') return renderResults();
+  if (S.tab === 'ideas') return renderIdeas();
+  const all = S.P.rqs || [], need = needsYou();
+  const live = all.filter((r) => (r.type === 'op' ? r.status !== 'done' : r.status === 'open'));
+  const rqsLive = live.filter((r) => r.type !== 'op'), opsLive = live.filter((r) => r.type === 'op');
+  const settled = all.filter((r) => (r.type === 'op' ? r.status === 'done' : ['concluded', 'dropped'].includes(r.status)));
+  const loose = S.P.works.filter((w) => !rqOfWork(w.id));
+  const box = (r) => (r.type === 'op' ? opCard(r, 'works') : rqCard(r, 'works'));
+  splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Works</h2><span class="hint">click to open · pick who to talk to above the chat</span></div>
+    ${rqsLive.length ? `<div class="sec">Research questions</div>${rqsLive.map(box).join('')}` : ''}
+    ${opsLive.length ? `<div class="sec">Ops <span class="hint">artifacts RQ works consume</span></div>${opsLive.map(box).join('')}` : ''}
+    ${loose.length ? `<details ${S.open && loose.some((w) => w.id === S.open) ? 'open' : ''}><summary class="sec" style="cursor:pointer">Not in an RQ or Op (${loose.length}) <span class="hint">attach each from its card</span></summary>${worksList(loose)}</details>` : ''}
+    ${settled.length ? `<details ${settled.some((r) => r.id === S.openRq) ? 'open' : ''}><summary class="sec" style="cursor:pointer">Settled (${settled.length}) <span class="hint">concluded or dropped RQs, done Ops (both are on Results)</span></summary>${settled.map(box).join('')}</details>` : ''}`);
+}
+const SIGNALS = [
+  [(w) => (S.unread || {})['work:' + S.proj + ':' + w.id], '#3B82F6', 'New reply'],
+];
+function workDots(w) { return SIGNALS.filter(([f]) => f(w)).map(([, c, l]) => `<span class="sdot" style="background:${c}" title="${l}"></span>`).join(''); }
+function worksList(ws) {
+  // Plain text: "> Running: a, b" and "> Done: c"; each name opens the work card (shown below) and its worker chat.
+  const run = ws.filter((w) => !WORK_DONE(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
+  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>${workDots(w)}`;
+  const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${cls === 'run' ? '●' : '✓'} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
+  const pid = S._boxId; S._boxId = null; const wi = rqsOf('idea').filter((r) => r.parent && r.parent === pid);
+  return line('Running', 'run', run) + line('Done', 'done', done)
+    + (wi.length ? `<div class="wline"><span class="wl done">○ Ideas:</span> ${wi.map((r) => `<a href="#" class="wlink" title="${esc(r.question)}" onclick="pickTab('ideas');return false">${esc(r.question.length > 48 ? r.question.slice(0, 46) + '…' : r.question)}</a>`).join(', ')}</div>` : '')
+    + (opened ? workCard(opened) : '');
+}
+function renderIdeas() {
+  splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Ideas</h2><span class="hint">ask the orchestrator to add one</span></div>${ideasHTML()}`);
+}
+function ideasHTML() {
+  // Two kinds of idea: a new RQ, or a new work inside an existing RQ/Op (parent).
+  const ideas = rqsOf('idea'), rqIdeas = ideas.filter((r) => !r.parent), workIdeas = ideas.filter((r) => r.parent);
+  const targets = (S.P.rqs || []).filter((x) => (x.type === 'op' ? x.status !== 'done' : x.status === 'open'));
+  const kindSel = (r) => `<select title="What this idea would become" onchange="rqApi({op:'set',id:'${r.id}',parent:this.value}).then(render)" style="font-size:12px;max-width:220px">
+      <option value="" ${!r.parent ? 'selected' : ''}>a new RQ</option>${targets.map((x) => `<option value="${x.id}" ${r.parent === x.id ? 'selected' : ''}>a work in ${esc(itemName(x))}</option>`).join('')}</select>`;
+  const card = (r, actions) => `<div class="work"><div class="workhead" style="cursor:default;padding:8px 12px"><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="mono hint">${esc((r.created || '').slice(0, 10))}${r.from ? ' · from ' + esc(r.from) : ''}</span><span style="font-weight:500">${esc(r.question)}</span>${r.notes ? `<span class="hint">${esc(r.notes)}</span>` : ''}</span>
+      <span style="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end">${kindSel(r)}<button class="btn" onclick="rqApi({op:'set',id:'${r.id}',status:'dropped'}).then(render)">Drop</button>${actions}</span></div></div>`;
+  const promote = (r) => `<button class="btn go" onclick="rqApi({op:'set',id:'${r.id}',status:'open'}).then(()=>{S.tab='works';S.openRq='${r.id}';S.chatKey='rq:${S.proj}:${r.id}';render();refreshChat(S.chatKey)})">Promote to RQ</button>`;
+  const send = (r) => `<button class="btn go" title="Sends this idea to that RQ/Op chat as your message, to plan it as a work" onclick="sendIdea('${r.id}')">Plan it there</button>`;
+  const groups = [...new Set(workIdeas.map((r) => r.parent))];
+  return `<div class="sec">New research questions <span class="hint">Promote makes an RQ (it moves to Works)</span></div>
+    ${rqIdeas.map((r) => card(r, promote(r))).join('') || '<div class="hint">None.</div>'}
+    <div class="sec">Work ideas <span class="hint">new works inside an existing RQ or Op</span></div>
+    ${groups.map((g) => `<div class="hint" style="font-weight:600;margin:4px 2px 0">${esc(itemName(itemById(g)) || g)}</div>${workIdeas.filter((r) => r.parent === g).map((r) => card(r, send(r))).join('')}`).join('') || '<div class="hint">None.</div>'}
+    ${S.P.ideas_md ? `<details><summary class="hint" style="cursor:pointer;padding:2px 4px">Earlier notes (ideas.md)</summary><div class="card md" style="max-height:none">${md(S.P.ideas_md, '/files/' + S.proj)}</div></details>` : ''}`;
+}
+async function sendIdea(id) {
+  const r = itemById(id); if (!r || !r.parent) return;
+  const key = `rq:${S.proj}:${r.parent}`;
+  await api('/api/chat', { key, text: `Idea for a new work in this ${itemById(r.parent).type === 'op' ? 'Op' : 'RQ'}: ${r.question}${r.notes ? '\n\nNotes: ' + r.notes : ''}\n\nPlease propose a plan for it (what varies, code + config, cluster, expected output table).` });
+  await rqApi({ op: 'set', id, notes: ((r.notes || '') + `\n(sent to the chat ${new Date().toISOString().slice(0, 10)})`).trim() });
+  S.tab = 'works'; S.openRq = r.parent; S.chatKey = key; render(); refreshChat(key);
+}
+function workCard(w) {
+  const open = S.open === w.id, where = (w.agent || {}).where || 'local', rq = rqOfWork(w.id);
+  const live = (w.jobs || []).filter(JOB_LIVE).length, fin = (w.jobs || []).length - live;
+  return `<div class="work ${open ? 'open' : ''}" id="w-${w.id}"><button class="workhead" onclick="openWork('${w.id}')" aria-expanded="${open}">
+    <span style="display:flex;flex-direction:column;gap:3px;min-width:0"><span class="mono hint">${esc(w.id)}${rq ? ` · <b>${esc(itemName(rq))}</b>` : ''}${w.kind && !['exploration', 'experiment'].includes(w.kind) ? ' · ' + esc(w.kind) : ''}</span><span style="font-weight:500">${esc(workName(w))}</span>${w.short ? `<span class="hint">${esc(w.title)}</span>` : ''}
+</span>
+    <span class="hint">${open ? '▴' : '▾'}</span></button>
+    ${open ? '<div class="body" id="wb">Loading…</div>' : ''}</div>`;
+}
+function openWork(id) {
+  // Opening a card no longer switches the chat: the chat icons do (so you can talk to the orchestrator while reading a result).
+  S.open = S.open === id ? null : id;
+  renderWorks();
+}
+const CHAT_IC = '<svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>';
+function setChat(key) { S.chatKey = key; renderWorks(); refreshChat(key); }
+function jobRow(j) { return `<div class="mono" style="font-size:12px">${esc(j.name || '')}  ${esc(j.cluster || '')}/${esc(j.partition || '')}  ${esc(j.slurm_id || '–')}  <b>${esc(j.state || '')}</b>${j.gpus ? '  ' + j.gpus + ' GPU' : ''}</div>`; }
+function setupHTML(s, cls) {
+  const es = Object.entries(s || {}).filter(([, v]) => v !== '' && v != null); if (!es.length) return '';
+  return `<ul class="setup ${cls || ''}">${es.map(([k, v]) => `<li><b>${esc(k)}:</b> ${esc(typeof v === 'string' ? v : JSON.stringify(v))}</li>`).join('')}</ul>`;
+}
+function keyItem(d, k, base) {
+  if (k.startsWith('tables.')) { const tb = (d.tables || {})[k.slice(7)]; return tb ? `<div class="keyres">${tb.caption ? `<div class="cap">${esc(tb.caption)}</div>` : ''}${tableHTML(tb)}</div>` : `<div class="hint">missing: ${esc(k)}</div>`; }
+  if (k.startsWith('metrics.')) { const v = (d.metrics || {})[k.slice(8)]; return `<div class="keyres"><b>${esc(k.slice(8))}</b>: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</div>`; }
+  const f = (d.figures || []).find((x) => x.path === k) || { path: k, caption: '' };
+  return `<div class="keyres"><img src="${base}/${f.path}" alt="${esc(f.caption)}" style="max-width:100%;border:1px solid var(--line);border-radius:6px">${f.caption ? `<div class="cap">${esc(f.caption)}</div>` : ''}</div>`;
+}
+function reportRounds(md0, base) {
+  // "## Round N ..." sections: the latest open, every earlier one folded at the same level.
+  const parts = (md0 || '').split(/^(?=## Round\b)/m); const head = parts[0].trim(), rounds = parts.slice(1);
+  if (!rounds.length) return `<div class="md">${md(md0, base) || '<span class="hint">No report.</span>'}</div>`;
+  const last = rounds[rounds.length - 1], prev = rounds.slice(0, -1).reverse();
+  const title = (r) => esc(r.split('\n')[0].replace(/^##\s*/, ''));
+  // Text before the first "## Round" heading is the original (imported) report: it is Round 0, folded like any earlier round.
+  return `<div class="md">${md(last, base)}</div>`
+    + prev.map((r) => `<details class="round"><summary>${title(r)}</summary><div class="md">${md(r.split('\n').slice(1).join('\n'), base)}</div></details>`).join('')
+    + (head ? `<details class="round"><summary>Round 0: original report (imported)</summary><div class="md">${md(head, base)}</div></details>` : '');
+}
+async function fillWork(id) {
+  const d = await workDetail(id); const el = $('#wb'); if (!el || S.open !== id) return;
+  const base = `/files/${S.proj}/works/${id}`;
+  const code = d.code || {}, sm = d.summary || {};
+  const live = (d.jobs || []).filter(JOB_LIVE), fin = (d.jobs || []).filter((j) => !JOB_LIVE(j));
+  const rq = rqOfWork(id), rqs = (S.P.rqs || []).filter((r) => r.status !== 'dropped'), isOp = rq && rq.type === 'op';
+  const common = rq ? setupHTML(rq.setup, 'common') : '';
+  const answer = Array.isArray(sm.answer) ? sm.answer : sm.answer ? [sm.answer] : [];
+  const main = isOp || d.artifact ? `
+    <div><div class="kv">Artifact</div>${d.artifact ? `<div><span class="mono">${esc(d.artifact.path || '')}</span>${d.artifact.what ? ` <span class="hint">${esc(d.artifact.what)}</span>` : ''}</div>${d.artifact.table ? keyItem(d, d.artifact.table, base) : ''}` : '<span class="hint">Not recorded yet. Ask the worker to record what it produced and where.</span>'}</div>`
+    : `
+    <div><div class="kv">Question</div><div>${esc(d.question)}</div></div>
+    <div><div class="kv">Answer</div>${answer.length ? `<ul class="answer">${answer.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '<span class="hint">None yet. Ask the worker to propose one.</span>'}</div>
+    <div><div class="kv">Setup</div>${common ? `<div class="hint" style="font-size:11.5px">Common to ${esc(itemName(rq))}:</div>${common}` : ''}${setupHTML(sm.setup) || (common ? '' : '<span class="hint">Not written yet.</span>')}</div>
+    <div><div class="kv">Key results</div>${(sm.key || []).map((k) => keyItem(d, k, base)).join('') || '<span class="hint">None chosen yet. Pick tables and figures with the worker.</span>'}</div>`;
+  el.innerHTML = `
+    <details><summary class="kv" style="cursor:pointer">Jobs${live.length ? ` · ${live.length} in the queue` : ''}</summary>
+      <div><div class="kv">Running / queued</div>${live.map(jobRow).join('') || '<span class="hint">None.</span>'}</div>
+      ${fin.length ? `<div style="margin-top:6px"><div class="kv">Finished (${fin.length})</div>${fin.map(jobRow).join('')}</div>` : ''}</details>
+    <details><summary class="kv" style="cursor:pointer">Code</summary>${code.repo ? `<div class="mono" style="font-size:12px">${esc(code.repo)} · ${esc(code.branch || '')}</div>
+       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${code.commit ? `<button class="chip mono" onclick="openDiff('${id}','${code.commit}')">commit ${esc(String(code.commit).slice(0, 9))}</button>` : '<span class="badge b-needs">no commit recorded</span>'}
+       ${code.branch !== 'not-in-git' ? `<button class="chip" onclick="openDiff('${id}',null,true)">uncommitted changes</button>` : ''}
+       ${code.host ? vsBtn(code.host, code.repo, 'Code in VS Code') : ''}${d.agent && d.agent.cwd ? vsBtn(d.agent.where, d.agent.cwd, 'Work folder in VS Code') : ''}</div>${code.note ? `<div class="hint" style="margin-top:4px">${esc(code.note)}</div>` : ''}` : '<span class="hint">No code repo recorded.</span>'}
+      <div style="margin-top:8px"><span class="hint">Belongs to</span> <select onchange="attachWork('${id}',this.value)" style="max-width:100%"><option value="">— not in an RQ or Op —</option>${rqs.map((r) => `<option value="${r.id}" ${rq && rq.id === r.id ? 'selected' : ''}>${r.type === 'op' ? 'Op: ' : 'RQ: '}${esc(itemName(r).slice(0, 90))}</option>`).join('')}</select></div></details>
+    ${main}
+    <details><summary class="kv" style="cursor:pointer">Report</summary>${reportRounds(d.report, base)}</details>`;
+}
+function resCard(title, inner, caption) { return `<div class="res"><div>${title}${caption ? `<div class="cap">${esc(caption)}</div>` : ''}</div>${inner}</div>`; }
+async function rqApi(body) { const r = await api('/api/rq', { project: S.proj, ...body }); if (r.error) { alert(r.error); return null; } S.P = await api('/api/project/' + S.proj); return r; }
+async function attachWork(wid, rid) { const cur = rqOfWork(wid); if (rid) await rqApi({ op: 'attach', id: rid, work: wid }); else if (cur) await rqApi({ op: 'detach', id: cur.id, work: wid }); render(); }
+function openRq(id) {
+  S.openRq = S.openRq === id ? null : id; S.open = null; renderWorks();
+}
+const RQ_BADGE = { open: 'b-running', concluded: 'b-done', dropped: 'b-obsolete', idea: 'b-planned' };
+function rqCard(r, mode) {
+  const open = S.openRq === r.id, ws = S.P.works.filter((w) => (r.works || []).includes(w.id));
+  const concl = r.draft ? `<div class="res on"><div class="kv">Draft conclusion from the RQ chat: your decision</div><textarea id="rqdraft" rows="3" style="width:100%;font:inherit;border:1px solid #D5D9DE;border-radius:7px;padding:7px 9px">${esc(r.draft)}</textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" onclick="rqApi({op:'draft',id:'${r.id}',text:''}).then(render)">Discard draft</button><button class="btn go" onclick="rqApi({op:'accept',id:'${r.id}',text:$('#rqdraft').value}).then(render)">Accept as conclusion</button></div></div>`
+    : r.conclusion ? (mode === 'results' ? '' : `<div><div class="kv">Conclusion · decided ${esc((r.decided || '').slice(0, 10))}</div><div>${esc(r.conclusion)}</div></div>`) : '<div class="hint">No conclusion yet. The RQ chat writes a draft when the evidence is in; you decide.</div>';
+  const st = ['open', 'dropped', 'idea'].filter((s) => s !== r.status).map((s) => `<button class="btn" onclick="rqApi({op:'set',id:'${r.id}',status:'${s}'}).then(render)">${{ open: 'Reopen', dropped: 'Drop', idea: 'Back to ideas' }[s]}</button>`).join('');
+  const uses = opsAll().filter((o) => (o.consumers || []).some((c) => c.id === r.id));
+  const body = open ? `<div class="body">${concl}
+    ${setupHTML(r.setup) ? `<div><div class="kv">Common setup</div>${setupHTML(r.setup, 'common')}</div>` : ''}
+    ${uses.length ? `<div><div class="kv" title="Ops (artifacts) this RQ's results are built on, and which version">Uses</div>${uses.map((o) => { const v = (o.consumers.find((c) => c.id === r.id) || {}).version, cur = (o.version || {}).label;
+      return `<div>${esc(itemName(o))}${v ? ` · <span class="mono">${esc(v)}</span>` : ''} <span class="hint">${cur ? (v && v !== cur ? `(newer: ${esc(cur)})` : '') : '(no version recorded yet)'}</span></div>`; }).join('')}</div>` : ''}
+    <div><div class="kv">Insights</div>${r.notes ? `<div class="md" style="max-height:240px">${md(r.notes, '')}</div>` : '<span class="hint">No insights yet. The chat records one per result.</span>'}</div>
+    ${(r.refs || []).length ? `<div><div class="kv">Papers</div>${r.refs.map((x) => `<div><span class="mono">${esc(x.paper)}</span> <span class="hint">${esc(x.why)}</span></div>`).join('')}</div>` : ''}
+    <div style="display:flex;gap:6px;justify-content:flex-end">${st}</div></div>` : '';
+  const sub = r.conclusion && (mode === 'results' || r.status === 'concluded') ? `<div class="psub concl">→ ${esc(r.conclusion)}</div>` : '';
+  return plainBox(r, 'rq', sub, body, ws);
+}
+function renderResults() {
+  // The results page: only settled things. Concluded RQs (findings) and done Ops (setup the method cites).
+  const ops = opsAll().filter((o) => o.status === 'done'), rqs = (S.P.rqs || []).filter((r) => r.type !== 'op' && r.status === 'concluded');
+  splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Results</h2><span class="hint">concluded RQs and done Ops · open work lives on Works</span></div>
+    ${rqs.length ? `<div class="sec">Findings</div>${rqs.map((r) => rqCard(r, 'results')).join('')}` : ''}
+    ${ops.length ? `<div class="sec">Setup</div>${ops.map((o) => opCard(o, 'results')).join('')}` : ''}
+    ${!ops.length && !rqs.length ? '<div class="hint">Nothing settled yet. An RQ appears here when you accept its conclusion; an Op when it is marked done.</div>' : ''}`);
+}
+
+function claimSupport(c) {
+  if (c.support) return c.support.map((s) => ({ work: s.exploration || s.experiment, key: s.key }));
+  const ks = Array.isArray(c.key) ? c.key : [c.key]; return ks.filter(Boolean).map((k) => ({ work: c.exploration || c.experiment, key: k }));
+}
+function renderPaper() {
+  const P = S.P;
+  const claims = P.claims.map((c) => {
+    const sup = claimSupport(c);
+    return `<div style="border-top:1px solid #ECEEF1;padding-top:8px;display:flex;flex-direction:column;gap:4px"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:12px" class="mono">${esc(c.id)}</b></div>
+      <div style="font-size:13px">${esc(c.text)}</div>${sup.map((s) => `<button class="chip mono" style="align-self:flex-start" onclick="S.tab='results';S.openRq=(rqOfWork('${s.work}')||{}).id||null;openWork('${s.work}')">${esc(s.work)} · ${esc(s.key)}</button>`).join('')}</div>`;
+  }).join('');
+  $('#view').innerHTML = `<div class="content"><article class="card" style="flex:999 1 560px;max-width:880px;padding:28px 36px"><div class="hint">paper.md · imported from index.qmd</div><div class="md" style="max-height:none;border:0;padding:0">${md(P.paper, '/files/' + S.proj)}</div></article>
+    <aside class="card" style="flex:1 1 320px;padding:16px;display:flex;flex-direction:column;gap:10px"><h2 style="margin:0;font-size:14px">Claims</h2><span class="hint">Each claim and the results behind it.</span>${claims || '<span class="hint">No claims.</span>'}</aside></div>`;
+}
+
+// ---------- chat
+function chatTabs() {
+  // Open chat tabs per project, kept until closed (localStorage). The orchestrator is always first.
+  S.tabs = S.tabs || JSON.parse(localStorage.getItem('chatTabs') || '{}');
+  return (S.tabs[S.proj] = (S.tabs[S.proj] || []).filter((k) => k.split(':')[1] === S.proj));
+}
+function saveTabs() { localStorage.setItem('chatTabs', JSON.stringify(S.tabs || {})); }
+function closeTab(k, ev) {
+  ev.stopPropagation(); S.tabs[S.proj] = chatTabs().filter((x) => x !== k); saveTabs();
+  if (S.chatKey === k) setChat('orch:' + S.proj); else renderWorks();
+}
+function chatPills(key) {
+  const tabs = chatTabs();
+  if (!key.startsWith('orch:') && !tabs.includes(key)) { tabs.push(key); saveTabs(); }
+  const lab = (k) => { const p = k.split(':'); if (p[0] === 'orch') return 'Orchestrator'; if (p[0] === 'rq') return itemName(itemById(p[2])) || p[2];
+    const w = (S.P.works || []).find((x) => x.id === p[2]); return (w ? workName(w) : p[2]) + ' · worker'; };
+  const un = (k) => ((S.unread || {})[k] ? NEW : '');
+  const pill = (k) => `<button class="pill ${k === key ? 'on' : ''}" onclick="setChat('${k}')">${esc(lab(k))}${un(k)}${k.startsWith('orch:') ? '' : `<span class="tabx" title="Close this tab" onclick="closeTab('${k}',event)">×</span>`}</button>`;
+  // what is open on the page but not yet a tab: offered as a faint "+" pill
+  const offer = [S.openRq ? `rq:${S.proj}:${S.openRq}` : null, S.open ? `work:${S.proj}:${S.open}` : null].filter((k) => k && !tabs.includes(k) && k !== key);
+  return [pill('orch:' + S.proj), ...tabs.map(pill)].join('') + offer.map((k) => `<button class="pill offer" title="Open a tab for this chat" onclick="setChat('${k}')">+ ${esc(lab(k))}</button>`).join('');
+}
+function chatTitle(key) {
+  if (key.startsWith('orch:')) return 'Orchestrator';
+  if (key.startsWith('work:')) return key.split(':')[2] + ' worker';
+  if (key.startsWith('rq:')) { const id = key.split(':')[2], r = itemById(id); return (r ? itemName(r) : id) + ' chat'; }
+  return key === 'compute' ? 'Compute agent' : 'Builder agent';
+}
+function renderChat(el, key, withPills) {
+  if (!el) return;
+  const c = S.chats[key] || { messages: [] }; const spec = c.spec || {};
+  const att = S.attach[key] || [];
+  const prev = $('.msgs', el), ta = $('textarea', el);
+  // 'stick' = the user is following the end of this chat; remembered per chat from scroll events, so resizing the
+  // input box (which shrinks the message pane without a scroll event) does not count as scrolling away.
+  S.stick = S.stick || {};
+  const keep = prev && el.dataset.key === key ? { top: prev.scrollTop, bottom: S.stick[key] !== false } : null;
+  const foc = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
+  el.dataset.key = key;
+  const tools = `<div class="ctools"><button title="Smaller text" aria-label="Smaller text" onclick="chatSize(-1)">A−</button><button title="Larger text" aria-label="Larger text" onclick="chatSize(1)">A+</button>${S.focus === key ? `<button title="Exit focus (Esc)" aria-label="Exit focus" onclick="focusChat(null)"><svg viewBox="0 0 16 16"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg></button>` : `<button title="Focus: read this chat full screen" aria-label="Focus chat" onclick="focusChat('${key}')"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>`}</div>`;
+  el.innerHTML = `<div class="chathead"><div class="top">${withPills ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
+      <div class="hint">${spec.where ? `runs ${spec.where === 'local' ? 'on this Mac' : 'on ' + esc(spec.where)} in <span class="mono">${esc(spec.cwd || '')}</span>` : ''}${c.busy ? ' · <b>working…</b>' : ''}</div></div>
+    <div class="msgs">${c.messages.map(msgHTML).join('')}${c.partial && c.partial.text ? `<div class="ag" style="opacity:.75"><div class="chatmd">${md(c.partial.text, null, true)}</div></div>` : ''}${!c.messages.length ? `<div class="hint">No messages yet.</div>` : ''}</div>
+    <div class="composer"><div class="grip" title="Drag up or down to resize the message box" onmousedown="startGrip(event)"></div>${att.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#FFF7D6;border:1px solid #F2D675;border-radius:6px;padding:5px 8px"><span class="mono" style="font-size:11px">${esc(a.label)}</span><button aria-label="Remove attachment" onclick="S.attach['${key}'].splice(${i},1);rerenderChats()" style="border:0;background:transparent">×</button></div>`).join('')}
+      <div class="row"><textarea aria-label="Message" placeholder="Message ${esc(chatTitle(key))}…  (Enter sends, Shift+Enter new line)" oninput="S.drafts['${key}']=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat('${key}')}">${esc(S.drafts[key] || '')}</textarea><button class="send" onclick="sendChat('${key}')">Send</button></div></div>`;
+  const m = $('.msgs', el);
+  const tx = $('textarea', el); S.taH = S.taH || localStorage.getItem('taH');
+  if (S.taH) tx.style.height = S.taH;  // size the input first: it changes how tall the message area is
+  if (keep && !keep.bottom) { m.scrollTop = keep.top; if (S.chats[key] && S.chats[key].busy) m.insertAdjacentHTML('beforeend', `<button class="jump" onclick="this.parentNode.scrollTop=this.parentNode.scrollHeight">↓ new text below</button>`); }
+  else m.scrollTop = m.scrollHeight;
+  m.onscroll = () => { S.stick[key] = m.scrollHeight - m.scrollTop - m.clientHeight < 40; };
+  if (foc) { tx.focus(); tx.setSelectionRange(foc[0], foc[1]); }
+}
+function startGrip(e) {
+  const g = e.currentTarget, tx = $('textarea', g.parentNode), y0 = e.clientY, h0 = tx.offsetHeight; g.classList.add('drag');
+  const mv = (ev) => { S.taH = Math.max(42, Math.min(innerHeight * 0.7, h0 + y0 - ev.clientY)) + 'px'; document.querySelectorAll('.composer textarea').forEach((t) => (t.style.height = S.taH));
+    document.querySelectorAll('.chat .msgs, #focuschat .msgs, .float .msgs').forEach((m) => { const k = m.closest('[data-key]'); if (!k || (S.stick || {})[k.dataset.key] !== false) m.scrollTop = m.scrollHeight; }); };
+  const up = () => { g.classList.remove('drag'); if (S.taH) localStorage.setItem('taH', S.taH); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up); e.preventDefault();
+}
+function chatSize(d) { S.chatfs = Math.max(12, Math.min(20, (S.chatfs || 14) + d)); localStorage.setItem('chatfs', S.chatfs); document.documentElement.style.setProperty('--chatfs', S.chatfs + 'px'); }
+function focusChat(key) {
+  S.focus = key; const f = $('#focus');
+  if (!key) { f.innerHTML = ''; f.style.display = 'none'; rerenderChats(); return; }
+  f.style.display = 'flex'; f.innerHTML = `<section class="card" id="focuschat" onclick="event.stopPropagation()"></section>`;
+  f.onclick = () => focusChat(null); refreshChat(key); rerenderChats();
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.focus) focusChat(null); });
+function startSplit(e) {
+  const box = e.target.parentNode, r = box.getBoundingClientRect(); e.target.classList.add('drag');
+  const mv = (ev) => { const w = Math.max(340, Math.min(r.width - 360, r.right - ev.clientX - 24)); S.chatw = w + 'px'; box.style.setProperty('--chatw', S.chatw); };
+  const up = () => { e.target.classList.remove('drag'); localStorage.setItem('chatw', S.chatw || ''); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up); e.preventDefault();
+}
+function msgHTML(m) {
+  if (m.role === 'user' && m.from) return `<div class="peer"><div class="peerlab">${m.reply ? 'Reply from' : 'From'} ${esc(m.from_label || m.from)} <button class="peerlink" onclick="openPeer('${esc(m.from)}')">open chat</button></div><div class="chatmd">${md(m.text, null, true)}</div></div>`;
+  if (m.role === 'user') return `<div class="me ${m.auto ? 'auto' : ''}">${(m.attachments || []).map((a) => `<div class="att mono">${esc(a.label)}</div>`).join('')}${esc(m.text)}</div>`;
+  if (m.role === 'system') return `<div class="hint" style="align-self:center">${esc(m.text)}</div>`;
+  return `<div class="ag"><div class="chatmd">${md(m.text, null, true)}</div>${m.steps && m.steps.length ? `<details class="steps"><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}</div>`;
+}
+async function refreshChat(key) {
+  const was = S.chats[key] && S.chats[key].busy;
+  S.chats[key] = await api('/api/chat?key=' + encodeURIComponent(key));
+  if (was && !S.chats[key].busy && key === S.page && key !== 'task') { if (key === 'builder') renderBuilderMech(); else loadClusters(); }
+  if (S.unread && S.unread[key]) { delete S.unread[key]; renderSide(); renderAlerts(); if (S.page === 'project' && ['works', 'results'].includes(S.tab) && $('#view')) renderWorks(); }
+  rerenderChats();
+  if (S.chats[key].busy) setTimeout(() => refreshChat(key), 1500);
+}
+function rerenderChats() {
+  if ($('#mainchat')) renderChat($('#mainchat'), mainKey(), S.page === 'project');
+  if (S.drawer && $('#dchat')) renderChat($('#dchat'), S.drawer.key, false);
+  for (const k of Object.keys(S.floats)) if (S.floats[k] && $('#f-' + k)) renderChat($('#f-' + k), k, false);
+  if (S.focus && $('#focuschat')) renderChat($('#focuschat'), S.focus, false);
+}
+async function sendChat(key) {
+  const text = (S.drafts[key] || '').trim(); if (!text) return;
+  const att = S.attach[key] || [];
+  S.drafts[key] = ''; S.attach[key] = [];
+  await api('/api/chat', { key, text, attachments: att });
+  refreshChat(key);
+}
+function toggleFloat(k) {
+  S.floats[k] = !S.floats[k];
+  $('#floats').innerHTML = Object.keys(S.floats).filter((x) => S.floats[x]).map((x, i) => `<section class="card float" style="${x === 'compute' ? 'left:20px' : 'left:480px'}"><div style="display:flex;justify-content:flex-end;padding:4px 6px 0"><button aria-label="Close" onclick="toggleFloat('${x}')" style="border:0;background:transparent;font-size:18px;width:32px;height:32px">×</button></div><div id="f-${x}" style="flex:1;display:flex;flex-direction:column;min-height:0"></div></section>`).join('');
+  if (S.floats[k]) refreshChat(k); else rerenderChats();
+}
+
+// ---------- compute + builder pages
+function renderAgentPage() {
+  if (S.page === 'task') return renderTaskPage();
+  const comp = S.page === 'compute';
+  $('#hdr').innerHTML = comp
+    ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:12px"><div><h1>Compute</h1><div class="hint">Every cluster, for all projects. The compute agent on the right writes per-cluster job scripts and answers resource questions.</div></div>
+        <span style="display:flex;gap:8px">${needsLogin().length ? `<button class="btn go" onclick="loginAll()">${IC.key} Log in to all</button>` : ''}${apprBtn()}<button class="btn" onclick="pollNow(this)">${IC.refresh} Refresh</button></span></div>`
+    : `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:12px"><div><h1>Builder</h1><div class="hint">How this app is put together. Ask the builder on the right to change it.</div></div>
+        <button class="btn" title="Restarts once no agent is mid-turn" onclick="restartServer(this)">${IC.refresh} Restart server</button></div>`;
+  $('#view').innerHTML = `<div class="content split" style="${S.chatw ? '--chatw:' + S.chatw : ''}"><section class="col" id="mech"></section>
+    <div class="splitter" title="Drag to resize the chat" onmousedown="startSplit(event)"></div><section class="card chat" id="mainchat"></section></div>`;
+  fitPanes();
+  if (comp) renderComputeMech(); else renderBuilderMech();
+  refreshChat(mainKey());
+}
+const GPU_MAX = { deltaai: 8, delta: 8 };  // most GPUs the gpuq chains hold at once (DeltaAI 2 x 4 GH200; Delta 1 A40 + 1 A100 hold)
+const HOLD_JOB = (n) => /^gpuq-(hold|test|a40|a100)$/.test(n || '');
+const PART_GPU = (p) => /a40/i.test(p) ? 'A40' : /a100/i.test(p) ? 'A100' : /^gh/i.test(p) ? 'GH200' : p;
+function gpuqSummary(id) {
+  // Delta/DeltaAI card summary: what the user could start now, what is running, what waits.
+  const st = S.clusters[id] || {}, q = st.gpuq || {}, jobs = st.jobs || [], hs = q.holds || [];
+  const run = hs.filter((h) => h.state === 'RUNNING'), known = (h) => h.free !== null && h.free !== undefined;
+  const aHeld = run.reduce((a, h) => a + (known(h) ? h.free : 0), 0), aInt = (q.interactive || []).reduce((a, x) => a + (x.available || 0), 0);
+  const rHeld = run.reduce((a, h) => a + (known(h) ? h.gpus - h.free : 0), 0);
+  const mine = jobs.filter((j) => j.state === 'RUNNING' && !HOLD_JOB(j.name));
+  const rInt = mine.filter((j) => /-interactive$/.test(j.partition)).reduce((a, j) => a + gresGpus(j.gres), 0);
+  const rSb = mine.filter((j) => !/-interactive$/.test(j.partition)).reduce((a, j) => a + gresGpus(j.gres), 0);
+  const pend = (q.pending || 0) + jobs.filter((j) => j.state === 'PENDING' && !HOLD_JOB(j.name)).length;
+  const held = run.reduce((a, h) => a + (h.gpus || 0), 0);
+  return { segs: [[rHeld, '#3A63D8'], [held - rHeld - aHeld, '#7D9BF0'], [aHeld, '#B9CBFA']], max: GPU_MAX[id] || Math.max(held, 1), lines: [
+    `<b>${aHeld + aInt}</b> GPUs available <span class="hint">(${aHeld} held, ${aInt} interactive)</span>`,
+    `<b>${rHeld + rInt + rSb}</b> running <span class="hint">(${rHeld} held, ${rInt} interactive, ${rSb} sbatch)</span>`,
+    `<b>${pend}</b> pending, <b>${q.failed || 0}</b> failed`] };
+}
+function interactiveHTML(q) {
+  const xs = q.interactive || []; if (!xs.length) return '';
+  return `<div><div class="kv">Interactive partitions</div>${xs.map((x) => `<div>${esc(PART_GPU(x.partition))} interactive: <b>${x.available || 0} GPU${x.available === 1 ? '' : 's'} now</b>, ≤${esc(x.max_minutes || '?')} min <span class="hint">(${x.free || 0} free on idle/mixed nodes${x.max_nodes ? ', ≤' + x.max_nodes + ' nodes' : ''}${x.mine ? ', you already have a job there (1 per user)' : ''}) · <span class="mono">${esc(x.partition)}</span></span></div>`).join('')}</div>`;
+}
+function gpuBar(id) {
+  const c = S.cfg[id] || {}, st = S.clusters[id] || {};
+  if (st.gpuq && !st.gpuq.error) {
+    const hs = st.gpuq.holds || [], run = hs.filter((h) => h.state === 'RUNNING'), nul = (h) => h.free === null || h.free === undefined;
+    const held = run.reduce((a, h) => a + (h.gpus || 0), 0), free = run.filter((h) => !nul(h)).reduce((a, h) => a + h.free, 0);
+    const busy = run.filter((h) => !nul(h)).reduce((a, h) => a + h.gpus - h.free, 0), max = GPU_MAX[id] || Math.max(held, 1), pend = hs.length - run.length;
+    const types = {}; run.forEach((h) => { const k = (GPU_TYPE[h.chain] || h.partition || '').split(' ')[0]; types[k] = (types[k] || 0) + (h.gpus || 0); });
+    const split = id === 'delta' && held ? ' (' + Object.entries(types).map(([k, n]) => n + ' ' + k).join(' + ') + ')' : '';
+    return { segs: [[busy, '#3A63D8'], [held - busy - free, '#7D9BF0'], [free, '#B9CBFA']], max,
+      text: `${held} / ${max} GPUs held${split} · ${busy} busy · ${free} free${held - busy - free ? ' · ' + (held - busy - free) + ' usage unknown' : ''}${pend ? ` · ${pend} hold${pend > 1 ? 's' : ''} pending` : ''}` };
+  }
+  const cap = (c.limits || {}).user_cap_gpus_running;
+  if (cap && st.state === 'connected') {
+    const n = (st.jobs || []).filter((j) => j.state === 'RUNNING').reduce((a, j) => a + gresGpus(j.gres), 0);
+    return { segs: [[n, n >= cap ? '#E5484D' : '#3A63D8']], max: cap, text: `${n} / ${cap} GPUs running${n >= cap ? ' · at your cap' : ''}` };
+  }
+  return null;
+}
+const GPU_TYPE = { 'gpuq-a40': 'A40 48GB', 'gpuq-a100': 'A100 40GB', 'gpuq-hold': 'GH200 96GB' };
+function isGpuqJob(n) { return /^gpuq-(hold|test|a40|a100|i-.+)$/.test(n || ''); }
+function gresGpus(g) { const m = String(g || '').match(/gpu(?::[^:,()]+)?:(\d+)/); return m ? +m[1] : 0; }
+function gpuqHTML(q, sq) {
+  if (q.error) return `<div class="hint">GPU holds: could not read (${esc(q.error)})</div>`;
+  const hs = q.holds || [], nul = (h) => h.free === null || h.free === undefined;
+  if (!hs.length) return q.resubmit_needed ? '<div style="background:#FEF3F2;border:1px solid #FDA29B;border-radius:6px;padding:6px 10px"><b>Resubmit needed:</b> no gpuq holds are left. Ask the compute agent.</div>' : '';
+  const nrun = hs.filter((h) => h.state === 'RUNNING').length;
+  const row = (h) => `<tr><td class="mono">${esc(h.id)}</td><td>${esc(GPU_TYPE[h.chain] || h.partition || '')}</td><td><b>${esc(h.state)}</b></td><td>${nul(h) ? 'held, usage unknown' : h.state === 'RUNNING' ? `${h.gpus - h.free} busy / ${h.free} free` : '—'}</td>
+    <td class="mono">${h.state === 'RUNNING' ? esc(h.left) + ' left' : 'starts ~' + (j0(h.start || '') ? esc(h.start.slice(5, 16).replace('T', ' ')) : '?')}</td><td class="mono">${esc(h.node || '')}</td><td>${(h.jobs || []).map((j) => `<span class="chip mono">${esc(j.name)} · GPU ${esc(j.gpus)}</span>`).join(' ')}</td></tr>`;
+  const extra = (sq || []).filter((j) => /^gpuq-i-/.test(j.name) || j.name === 'gpuq-test');
+  return `<div><div class="kv">GPUs held (gpuq) · ${nrun} of ${q.cap_holds || '?'} holds running</div>
+    ${q.resubmit_needed ? '<div style="background:#FEF3F2;border:1px solid #FDA29B;border-radius:6px;padding:6px 10px;margin:4px 0"><b>Resubmit needed:</b> the hold chain has broken. Ask the compute agent.</div>' : ''}
+    <div class="tblbox"><table class="tbl jobs"><tr><th>hold</th><th>GPU</th><th>state</th><th>GPUs</th><th>time</th><th>node</th><th>running in it</th></tr>${hs.map(row).join('')}</table></div>
+    ${extra.length ? `<div class="hint" style="margin-top:4px">${extra.map((j) => `<span class="mono">${esc(j.name)}</span> ${esc(j.id)} ${esc(j.state)} ${esc(j.elapsed)}/${esc(j.limit)}`).join(' · ')}</div>` : ''}
+    <div class="hint" style="margin-top:4px">Job queue: ${q.pending || 0} pending · ${q.running || 0} running · ${q.failed || 0} failed</div></div>`;
+}
+S.cOpen = JSON.parse(localStorage.getItem('cOpen') || '{}');
+function toggleCluster(id) { S.cOpen[id] = !S.cOpen[id]; localStorage.setItem('cOpen', JSON.stringify(S.cOpen)); const m = $('#mech'), top = m.scrollTop; renderComputeMech(); m.scrollTop = top; }
+function renderComputeMech() {
+  const el = $('#mech'); if (!el) return;
+  const panels = Object.entries(S.cfg).map(([id, c]) => {
+    const st = S.clusters[id] || {}, stale = clState(id) === 'stale', state = stale ? 'connected' : clState(id), gwn = gwNeeded(id), gw = st.gateway || {}, lg = (S.logins || {})[id] || {}, u = gpuBar(id), jobs = (st.jobs || []).filter((j) => !(st.gpuq && isGpuqJob(j.name)));
+    const act = c.disabled ? '' : gwn ? `<button class="btn go" onclick="login('${id}')" title="Starts the session job (no Duo needed while connected)">${IC.key} Log in</button>` : state === 'connected'
+      ? `<button class="btn" onclick="term('${id}')" title="Shell over the shared connection">${IC.term} Terminal</button>${id !== 'babel' ? `<a class="btn" href="${vscode(c.host, c.root || '/')}" title="Open ${esc(c.root || '')} in VS Code">${IC.code} VS Code</a>` : ''}<button class="btn" onclick="logout('${id}')" title="Close the shared SSH connection">${IC.off}</button>`
+      : lg.state === 'waiting' ? `<button class="btn on" onclick="login('${id}')">${IC.wait} Waiting for Duo…</button>` : `<button class="btn go" onclick="login('${id}')">${IC.key} ${lg.state === 'timeout' ? 'Retry login' : 'Log in'}</button>`;
+    const stTxt = state === 'connected' ? 'connected' : c.disabled ? esc(c.disabled) : lg.state === 'waiting' ? 'answer the password and Duo prompts in Terminal' : 'log in needed';
+    const jt = jobs.length ? `<div class="tblbox" style="overflow-x:auto"><table class="tbl jobs"><tr><th>job</th><th>name</th><th>partition</th><th>state</th><th>elapsed / limit</th><th>start · reason</th></tr>${jobs.map((j) => `<tr><td class="mono">${esc(j.id)}</td><td class="mono wrap">${esc(j.name)}</td><td>${esc(j.partition)}</td><td><b>${esc(j.state)}</b></td><td class="mono">${esc(j.elapsed)} / ${esc(j.limit)}</td><td>${j0(j.start || '') ? esc(j.start.slice(5, 16).replace('T', ' ')) + ' · ' : ''}${esc(j.reason || '')}</td></tr>`).join('')}</table></div>` : `<div class="hint">${state === 'connected' ? 'No jobs in the queue.' : ''}</div>`;
+    const envs = Object.entries(c.envs || {}).map(([n, e]) => `<li><span class="mono">${esc(n)}</span> <span class="hint">${esc(e.for || '')}</span></li>`).join('');
+    const parts = Object.entries(c.partitions || {}).map(([n, p]) => `<span class="chip" title="${esc(JSON.stringify(p))}">${esc(n)}${p.gpu ? ' · ' + esc(p.gpu) : ''}${p.preempt ? ' · preempt' : ''}</span>`).join('');
+    const open = !!(S.cOpen || {})[id], q = st.gpuq && !st.gpuq.error ? st.gpuq : null, hs = (q && q.holds) || [];
+    const nr = (l, s) => l.filter((j) => j.state === s).length;
+    const warn = [gwn ? ({ expired: 'session job ended: log in again', 'logged-off': 'you were logged off: log in again', failed: 'session job could not start: ' + (gw.note || '') }[gw.state] || 'no session yet: log in to start one') : '', stale ? 'queue read failed: showing the last list' : '', q && q.resubmit_needed ? 'resubmit needed' : '', !c.disabled && state !== 'connected' ? stTxt : '', st.gpuq && st.gpuq.error ? 'gpuq unreadable' : ''].filter(Boolean);
+    const gs = st.gpuq && !st.gpuq.error && state === 'connected' ? gpuqSummary(id) : null;
+    const counts = c.disabled ? `<span>${esc(c.disabled)}</span>` : state !== 'connected' || gs ? '' : [
+      q ? `<span>holds ${hs.filter((h) => h.state === 'RUNNING').length} running · ${hs.filter((h) => h.state !== 'RUNNING').length} pending</span>` : '',
+      q ? `<span>gpuq jobs ${q.pending || 0} pending · ${q.running || 0} running · ${q.failed || 0} failed</span>` : '',
+      `<span>${q ? 'other jobs' : 'jobs'} ${nr(jobs, 'RUNNING')} running · ${nr(jobs, 'PENDING')} pending</span>`].join('');
+    return `<article class="card cpanel ${state === 'connected' || c.disabled ? '' : 'alert'}">
+      <div class="cpsum" onclick="if(!event.target.closest('button,a'))toggleCluster('${id}')" role="button" aria-expanded="${open}">
+        <div class="cphead"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="caret">${open ? '▾' : '▸'}</span><span class="dot" style="background:${clColor(state)}"></span><b style="font-size:15px">${esc(c.name)}</b><span class="hint">${state === 'connected' ? 'connected' : c.disabled ? 'disabled' : 'not connected'}</span></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">${open || state !== 'connected' ? act : ''}</div></div>
+        ${gs || u ? `<div class="bar light cpbar">${(gs || u).segs.filter(([n]) => n > 0).map(([n, col]) => `<i style="width:${Math.min(100, 100 * n / (gs || u).max)}%;background:${col}"></i>`).join('')}</div>` : ''}
+        ${gs ? `<div class="cplines">${gs.lines.map((l) => `<div>${l}</div>`).join('')}</div>` : u ? `<div class="hint">${esc(u.text)}</div>` : ''}
+        ${c.gateway && ['running', 'pending', 'configuring'].includes(gw.state) ? `<div class="hint">session: ${esc(gw.state)} · job ${esc(gw.job || '')}${gw.limit ? ' · up to ' + esc(gw.limit) : ''}</div>` : ''}
+        ${counts || warn.length ? `<div class="cpcounts">${counts}${warn.map((w) => `<span class="cpwarn">⚠ ${esc(w)}</span>`).join('')}</div>` : ''}
+      </div>
+      ${open ? `<div class="hint">${esc(c.hw || '')} · ${esc(c.arch || '')}${c.root ? ` · <span class="mono">${esc(c.root)}</span>` : ''}</div>
+      ${st.gpuq && !st.gpuq.error ? interactiveHTML(st.gpuq) : ''}
+      ${st.gpuq ? gpuqHTML(st.gpuq, st.jobs) : ''}
+      ${!c.disabled ? `<div><div class="kv">${st.gpuq ? 'Other jobs' : 'Queue'}${jobs.length ? ` · ${jobs.filter((j) => j.state === 'RUNNING').length} running, ${jobs.filter((j) => j.state === 'PENDING').length} pending` : ''}</div>${jt}</div>` : ''}
+      <details><summary class="kv" style="cursor:pointer">Environments, partitions, rules</summary>
+        ${envs ? `<div class="kv" style="margin-top:8px">Environments</div><ul class="envs">${envs}</ul>` : `<div class="hint" style="margin-top:8px">${esc(c.envs_note || 'No environments recorded.')}</div>`}
+        ${parts ? `<div class="kv">Partitions</div><div style="display:flex;gap:6px;flex-wrap:wrap">${parts}</div>` : ''}
+        ${c.login_rules ? `<div class="kv" style="margin-top:8px">Login node</div><div>${esc(c.login_rules)}</div>` : ''}
+        ${c.common_env && Object.keys(c.common_env).length ? `<div class="kv" style="margin-top:8px">Set in every job</div><div class="mono" style="font-size:12px">${Object.entries(c.common_env).map(([k, v]) => esc(k + '=' + v)).join('<br>')}</div>` : ''}
+      </details>` : ''}</article>`;
+  }).join('');
+  el.innerHTML = panels + `<article class="card md" style="max-height:none">${md(`### How compute works
+- **One login per cluster.** Log in once (password + Duo in a Terminal window). The connection is shared by everything in the app for up to 12 h idle. A red dot in the sidebar means a cluster needs a login.
+- **Polling.** Every 2 minutes the app reads each queue (\`squeue\`) and the GPU holds (\`gpuq json\` on Delta and DeltaAI) over that connection, never opening a new login. The bar on each card is your own GPUs: held by gpuq (Delta, DeltaAI) or running against your cap (Babel). Group allocations are not shown.
+- **Agents wake on job end.** When a job tracked in a work leaves the queue, the app tells that work's worker the final state from \`sacct\`. Jobs the compute agent lists in \`config/compute_watch.json\` wake the compute agent the same way. A blue dot marks an unread reply from such a turn, and macOS shows a notification.
+- **DeltaAI GPU queue.** \`gpuq\` keeps up to 4 hold jobs (1 node × 4 GH200, ≤24 h) and runs queued jobs inside them.
+- **Job scripts.** The compute agent writes each job's sbatch script for the chosen cluster: account, partition, GPUs, the right environment (Delta x86_64 and DeltaAI aarch64 venvs differ), the variables above. You approve before anything is submitted.
+- **Settings:** \`config/clusters.json\`.`, '')}</article>`;
+}
+async function renderBuilderMech() {
+  const syncCell = (r) => {
+    if (r.name === 'app') return '<span class="hint">by hand</span>';
+    if (!r.sync) return '<span class="hint">not yet</span>';
+    return ['mac', 'cluster'].filter((k) => r.sync[k]).map((k) => { const s = r.sync[k];
+      return `<div>${k === 'mac' ? 'Mac' : esc(s.cluster || 'cluster')}: ${s.ok ? 'ok' + (s.committed ? ', committed' : '') + (s.pushed ? ', pushed' : '') : '<b>failed</b>'} <span class="hint">${esc((s.t || '').slice(11, 16))}</span>${s.ok ? '' : `<div class="hint mono">${esc(s.note || '')}</div>`}</div>`; }).join('');
+  };
+  const el = $('#mech'); if (!el) return;
+  if (!el.innerHTML.trim()) el.innerHTML = '<div class="hint">Loading…</div>';
+  const [d, repos] = await Promise.all([api('/api/doc?name=structure'), api('/api/repos')]);
+  if (!$('#mech') || S.page !== 'builder') return;
+  const rt = `<article class="card" style="padding:14px 16px"><div class="kv">Local git repos, now</div><table class="tbl jobs"><tr><th>repo</th><th>branch</th><th>last commit</th><th>uncommitted</th><th>remote</th><th>last sync</th></tr>
+    ${repos.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="hint mono">${esc(r.name === 'app' ? '~/Projects/research-desk' : 'projects/' + r.name)}</div></td>${r.git ? `<td class="mono">${esc(r.branch)}</td><td>${esc(r.last || 'no commits yet')}</td><td>${r.dirty ? r.dirty + ' files' : '—'}</td><td class="mono">${esc(r.remote || 'none')}</td><td>${syncCell(r)}</td>` : '<td colspan="5" class="hint">not a git repo</td>'}</tr>`).join('')}</table></article>`;
+  const top = el.scrollTop;
+  el.innerHTML = rt + `<article class="card md" style="max-height:none;padding:18px 22px">${md(d.text || 'docs/STRUCTURE.md is missing.', '')}</article>`;
+  el.scrollTop = top;
+}
+
+// ---------- diff drawer
+async function openDiff(work, commit, worktree) {
+  S.drawer = { work, commit, worktree, key: `work:${S.proj}:${work}`, file: null, lines: [], sel: null, data: null };
+  $('#drawer').innerHTML = `<div class="drawer"><div style="padding:16px" class="hint">Reading the commit on the cluster…</div></div>`;
+  S.drawer.data = await api(`/api/diff?project=${S.proj}&work=${work}${commit ? '&commit=' + commit : ''}${worktree ? '&worktree=1' : ''}`);
+  const f = (S.drawer.data.files || [])[0]; if (f) await pickFile(f.path); else renderDrawer();
+  refreshChat(S.drawer.key);
+}
+async function pickFile(path) {
+  const D = S.drawer; D.file = path; D.sel = null; D.lines = [];
+  renderDrawer();
+  const r = await api(`/api/diff?project=${S.proj}&work=${D.work}${D.commit ? '&commit=' + D.commit : ''}${D.worktree ? '&worktree=1' : ''}&path=${encodeURIComponent(path)}`);
+  let ln = 0; D.lines = (r.diff || r.error || '').split('\n').filter((t) => !/^(diff --git|index |--- |\+\+\+ |new file mode|deleted file mode)/.test(t)).map((t) => {
+    const k = t[0]; let n = '';
+    if (k === '@') { const m = /\+(\d+)/.exec(t); ln = m ? +m[1] - 1 : ln; } else if (k !== '-') { ln++; n = ln; }
+    return { t, n, cls: k === '+' ? 'add' : k === '-' ? 'del' : k === '@' ? 'hunk' : '' };
+  });
+  renderDrawer();
+}
+function selLine(i) {
+  const D = S.drawer;
+  if (!D.sel || D.sel[1] !== null) D.sel = [i, null]; else D.sel = [D.sel[0], i];
+  const [a, b] = [Math.min(D.sel[0], D.sel[1] ?? D.sel[0]), Math.max(D.sel[0], D.sel[1] ?? D.sel[0])];
+  const ls = D.lines.slice(a, b + 1); const nums = ls.map((l) => l.n).filter((x) => x !== '');
+  S.attach[D.key] = [{ label: `${D.file} · ${D.commit ? String(D.commit).slice(0, 9) : 'working tree'} · lines ${nums[0] ?? '?'}–${nums[nums.length - 1] ?? '?'}`, text: ls.map((l) => l.t).join('\n') }];
+  renderDrawer(); rerenderChats();
+}
+function renderDrawer() {
+  const D = S.drawer; if (!D) { $('#drawer').innerHTML = ''; return; }
+  const d = D.data || {}; const h = d.header || {};
+  const [a, b] = D.sel ? [Math.min(D.sel[0], D.sel[1] ?? D.sel[0]), Math.max(D.sel[0], D.sel[1] ?? D.sel[0])] : [-1, -1];
+  const chatEl = $('#dchat'); const keep = chatEl && chatEl.innerHTML;
+  $('#drawer').innerHTML = `<div class="drawer">
+    <div style="padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px">
+      <div style="min-width:0"><div><span class="mono" style="font-weight:600;color:#1E40AF">${esc(h.hash || '')}</span> <b>${esc(h.subject || '')}</b></div>
+        <div class="hint">${esc(d.host || '')}:${esc(d.repo || '')} · branch <span class="mono">${esc(d.branch || '')}</span> ${h.author ? '· ' + esc(h.author) + ' ' + esc(h.date) : ''}</div>
+        ${d.error ? `<div class="err">${esc(d.error)}</div>` : ''}</div>
+      <button aria-label="Close" onclick="S.drawer=null;renderDrawer()" style="border:0;background:transparent;font-size:20px;width:36px;height:36px">×</button></div>
+    <div style="display:flex;flex:1;min-height:0">
+      <nav aria-label="Changed files" style="width:230px;flex-shrink:0;border-right:1px solid var(--line);overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:2px">
+        <span class="hint" style="padding:4px 6px">${(d.files || []).length} files</span>
+        ${(d.files || []).map((f) => `<button onclick="pickFile('${f.path.replace(/'/g, "\\'")}')" style="display:flex;justify-content:space-between;gap:6px;text-align:left;border:0;border-radius:5px;padding:6px 8px;font-size:11px;background:${f.path === D.file ? '#EEF2FE' : 'transparent'}"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.path)}">${esc(f.path)}</span><span class="mono" style="color:#166534">+${esc(f.add)}</span></button>`).join('')}</nav>
+      <div style="flex:1;min-width:0;overflow:auto;padding:10px 0"><div class="mono" style="font-size:12px;font-weight:600;padding:0 14px 4px">${esc(D.file || '')}</div>
+        <div class="hint" style="padding:0 14px 8px">Click a line, then another, to attach that range to your message.</div>
+        ${D.lines.map((l, i) => `<button class="dl mono ${l.cls} ${i >= a && i <= b ? 'sel' : ''}" onclick="selLine(${i})"><span>${l.n}</span>${esc(l.t || ' ')}</button>`).join('')}</div>
+      <section id="dchat" style="width:380px;flex-shrink:0;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0"></section>
+    </div></div>`;
+  renderChat($('#dchat'), D.key, false);
+}
+
+// ---------- boot
+loadClusters(); loadProjects(); setInterval(loadClusters, 60000); setInterval(() => loadUnread().catch(() => {}), 15000); loadApprovals().catch(() => {}); setInterval(() => loadApprovals().catch(() => {}), 15000); setInterval(() => pollProject().catch(() => {}), 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadUnread().catch(() => {}); pollProject().catch(() => {}); } });
+</script>
+</body>
+</html>

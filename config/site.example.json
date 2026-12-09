@@ -1,0 +1,10 @@
+{
+ "_what": "Copy to config/site.json (git-ignored) and fill in your details.",
+ "github_owner": "<github-user>",
+ "espnet_origin": "<github-user>/espnet",
+ "papers_src": "/path/to/cluster/root/papers",
+ "gpuq": {"deltaai": "/path/to/gpuq/bin/gpuq json"},
+ "projects_home": {"babel": "/home/<user>"},
+ "public": {"repo": "<github-user>/research-desk", "dir": "/path/to/public-copy", "author": "Name <id+user@users.noreply.github.com>",
+            "exclude": ["config/clusters.json", "config/site.json"], "replace": [], "private": []}
+}

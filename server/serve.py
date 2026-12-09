@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Research Desk: local project manager for research across clusters.
+
+    python3 server/serve.py          (DESK_PORT, default 8770; binds 127.0.0.1)
+
+Serves web/index.html and a small JSON API. A background thread polls the clusters over the
+shared SSH connections and wakes a work's agent when one of its Slurm jobs ends.
+"""
+import json, mimetypes, os, sys, threading
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs, unquote
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import core  # noqa: E402
+
+WEB = os.path.join(core.APP, "web")
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        p = u.path
+        try:
+            if p in ("/", "/index.html"):
+                return self.send(200, open(os.path.join(WEB, "index.html"), "rb").read(), "text/html; charset=utf-8")
+            if p == "/api/projects":
+                return self.send(200, core.list_projects())
+            if p == "/api/doc":
+                return self.send(200, {"text": core.doc(q.get("name", ""))})
+            if p == "/api/repos":
+                return self.send(200, core.repo_status())
+            if p == "/api/clusters":
+                return self.send(200, {"state": core.rjson(core.CLUSTER_STATE, {}), "config": core.clusters_cfg(), "logins": core.LOGINS})
+            if p.startswith("/api/project/"):
+                parts = p.split("/")[3:]
+                proj = parts[0]
+                if len(parts) == 1:
+                    return self.send(200, core.project_detail(proj))
+                if parts[1] == "work":
+                    return self.send(200, core.work_detail(proj, parts[2]))
+                if parts[1] == "item":
+                    return self.send(200, core.result_item(proj, q["work"], q["key"]))
+            if p == "/api/diff":
+                return self.send(200, core.git_show(q["project"], q["work"], q.get("commit"), q.get("path"),
+                                                    q.get("worktree") == "1"))
+            if p == "/api/chat":
+                return self.send(200, core.chat_state(q["key"]))
+            if p == "/api/tasks":
+                return self.send(200, core.list_tasks())
+            if p == "/api/approvals":
+                return self.send(200, core.approvals())
+            if p == "/api/unread":
+                return self.send(200, core.unread())
+            if p == "/api/events":
+                lines = open(core.EVENTS).read().splitlines()[-50:] if os.path.exists(core.EVENTS) else []
+                return self.send(200, [json.loads(l) for l in lines])
+            if p.startswith("/files/"):
+                rel = unquote(p[len("/files/"):])
+                full = os.path.realpath(os.path.join(core.PROJECTS, rel))
+                if not full.startswith(os.path.realpath(core.PROJECTS) + os.sep) or not os.path.isfile(full):
+                    return self.send(404, {"error": "not found"})
+                return self.send(200, open(full, "rb").read(), mimetypes.guess_type(full)[0] or "application/octet-stream")
+            return self.send(404, {"error": "not found"})
+        except Exception as e:
+            return self.send(500, {"error": str(e)})
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        try:
+            b = self.body()
+            if p == "/api/chat":
+                return self.send(200, core.agent_send(b["key"], b["text"], b.get("attachments")))
+            if p == "/api/results":
+                core.save_results(b["project"], b["picks"])
+                return self.send(200, {"ok": True})
+            if p == "/api/login":
+                return self.send(200, core.open_login(b["cluster"]))
+            if p == "/api/terminal":
+                return self.send(200, core.open_terminal(b["cluster"]))
+            if p == "/api/logout":
+                return self.send(200, core.close_login(b["cluster"]))
+            if p == "/api/agent_msg":
+                return self.send(200, core.agent_message(b["from"], b["to"], b["text"], b.get("depth", 0)))
+            if p == "/api/project/new":
+                return self.send(200, core.create_project(b["name"], b.get("title", ""), b.get("sections") or []))
+            if p == "/api/task/new":
+                return self.send(200, core.create_task(b.get("title", ""), b.get("where", "local"), b.get("cwd", "")))
+            if p == "/api/task/update":
+                return self.send(200, core.update_task(b["id"], title=b.get("title"), notes=b.get("notes"), status=b.get("status")))
+            if p == "/api/rq":
+                b = dict(b)
+                b.pop("by_user", None); by_user = not b.pop("from_agent", False)
+                return self.send(200, core.rq_update(b.pop("project"), b.pop("op"), b.pop("id", None), by_user=by_user, **b))
+            if p == "/api/approval":
+                return self.send(200, core.decide_approval(b["id"], b["decision"], b.get("reason", "")))
+            if p == "/api/restart":
+                return self.send(200, core.request_restart())
+            if p == "/api/poll":
+                return self.send(200, core.poll_all())
+            return self.send(404, {"error": "not found"})
+        except Exception as e:
+            return self.send(500, {"error": str(e)})
+
+
+def main():
+    port = int(os.environ.get("DESK_PORT", "8770"))
+    threading.Thread(target=core.poller, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    print(f"Research Desk on http://localhost:{port}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

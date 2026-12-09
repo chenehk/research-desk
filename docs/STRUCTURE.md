@@ -1,0 +1,158 @@
+# How Research Desk is put together
+
+Kept current by the builder: any change to a folder, repo, sync path or rule updates this page.
+
+## The picture
+
+```
+ you ── page ──▶ Mac: Research Desk (:8770)
+                 · orchestrator, RQ/Op chats, compute, builder
+                 · projects/<p>  (git clone)
+                    │                         │
+        shared SSH  │ (log in once, Duo)      │ git push / pull
+                    ▼                         ▼
+ Delta / DeltaAI        Babel                 GitHub (private)
+ · workers              · workers, inside     · <github-user>/rd-<p>
+ · projects/<p>           the session job     · <github-user>/espnet
+ · espnet-worktrees/    · projects/<p>          (origin only)
+```
+
+- Every cluster command goes from the Mac over the shared connection. Clusters never talk to each other.
+- Projects and code move between machines only through GitHub.
+
+## Agents and who talks to whom
+
+```
+you ─┬─ Orchestrator    big picture: plan, RQs/Ops, paper
+     ├─ RQ / Op chat    runs one question: works, insights,
+     │  │                draft conclusion
+     │  ├─ Workers      one per work, on ONE cluster
+     │  └─ Compute      clusters, queues, envs, approvals
+     ├─ Builder         this app
+     └─ Task agents     one-off jobs
+```
+
+- Agents message each other with `tools/ask.py <agent> "…"`: `builder`, `compute`, `<project>` (orchestrator),
+  `<project>/rq<N>` or `op<N>`, `<project>/<work-id>`. Replies come back as a new message. Chains stop after 4 hops.
+- **Workers** can't reach the Mac. They append `{"to": "rq"|"orchestrator"|"compute", "text": …}` lines to
+  `outbox.jsonl`, and the app delivers them after the worker's turn.
+- Only **you** can conclude an RQ or approve a job. Agents draft and ask.
+- Each agent is a Claude Code session, run one turn at a time (`claude -p --resume`). Nothing runs on a login node between turns.
+
+## A project
+
+```
+project (owsm_v5)
+├── RQs     questions → a conclusion you accept
+│   └── works   experiments, one worker each
+├── Ops     artifacts (cache, setup) → "done", versioned
+│   └── works
+└── Ideas   a new RQ, or a new work inside an RQ/Op
+```
+
+Page tabs:
+- **Works**: every RQ/Op with "● Running" / "✓ Done" work names.
+- **Results**: concluded RQs and done Ops only.
+- **Ideas**, **Paper**, **Log**.
+
+### Project repo (`<github-user>/rd-<p>`)
+
+```
+<p>/
+├── project.json paper.md log.md refs.bib   (Mac)
+├── rqs.json        RQs + Ops, via tools/rq.py (Mac)
+└── works/<id>/     (written by the work's cluster)
+    ├── work.json     status, short, code, jobs, agent
+    ├── report.md     rounds: ## Round N (0 = imported)
+    ├── results.json  tables, metrics, summary
+    │                 {answer, setup, key} or artifact
+    ├── status.json   worker state → merged into work.json
+    ├── figs/ tables/ scripts
+    └── run/ logs/    not tracked
+```
+
+- **One writer per path**, so pulls never conflict. The Mac writes the top level. A work's cluster writes `works/<id>/`.
+- Big outputs (checkpoints, decodes) stay on the cluster: `<root>/runs/<p>/<id>/`.
+
+## Where things live
+
+```
+Mac  ~/Projects/research-desk/    (app repo)
+├── server/       serve.py (HTTP, API), core.py (all logic)
+├── web/          index.html, the whole page
+├── agents/       role prompts (orchestrator, rq, op, worker…)
+├── config/       clusters.json, approvals.json, compute_watch.json
+│                 site.json   your details (never committed)
+├── tools/        ask.py rq.py move_works.py import_project.py
+│                 publish.py  (builds + pushes the public copy)
+├── projects/<p>/ project clones (own repos)
+└── local/        app state, never committed
+
+Delta + DeltaAI  /path/to/cluster/root/
+├── projects/<p>/works/<id>/   work folders
+├── espnet-worktrees/<name>/   code, one branch each
+├── runs/<p>/<id>/             big outputs
+├── papers/<p>/                old runner, read-only
+└── desk/gpuq/  gpuq-delta/    GPU hold queues
+
+Babel
+├── /home/<user>/projects/<p>/  project clones
+└── /path/to/babel/data/     data (inside a job only)
+```
+
+- owsm_v5: 12 of 13 works moved into `projects/`; exp-013 waits for its job. ctc and contamination still run in `papers/`.
+- GPU hold queues: DeltaAI has GH200 holds, Delta has A40 and A100 holds.
+
+**Babel session:** logging in starts one held job (`desk-gateway`: 1 GPU, `preempt`, 12 h). Babel workers run
+inside it and see `/data` and that GPU. When it ends or you're logged off, Babel shows "log in needed" again.
+
+## How a result reaches you
+
+```
+worker turn or job end
+ └▶ cluster clone: commit works/<id> → pull → push
+     └▶ GitHub └▶ Mac pulls (every 2 min) └▶ page updates
+
+your edits on the Mac (picks, paper, RQs)
+ └▶ commit → push (every poll and after each chat turn)
+```
+
+- Sync status per project is in the "last sync" column above. A failed pull aborts and leaves the repo as it was.
+- **Moving a work** into the clone: `tools/move_works.py <p> [ids] [--go]`. It copies the folder and switches the
+  worker, which starts a fresh session with a handoff note. The old folder is kept. Without `--go` it only reports.
+
+## Alerts
+
+- **Unread replies:** every agent reply is unread until you open that chat. You see a banner (top right), a count
+  in the tab title, blue dots, and optionally a browser notification.
+- **Job requests:** a red banner, plus the icon next to Refresh on Compute. Approve or Reject there. Your decision
+  goes to the compute chat as your own message.
+- **Logins:** red dots and the sidebar "Log in" button when a cluster or the Babel session needs you.
+
+## Git rules
+
+```
+research-desk (private, this folder) ──tools/publish.py──▶ public copy ─▶ github.com/<owner>/research-desk
+  full history, your details          drops private files,     own history, no-reply author,
+                                      replaces names/paths,     README + example configs
+                                      stops if any remain
+```
+
+- **Never published:** `config/site.json` (your GitHub user, paths, names), `config/clusters.json`
+  (an example version is published), `docs/DECISIONS.md`, `scripts/`, `local/`, `projects/`.
+- The builder republishes after every commit.
+
+- Agents never commit or push. The app does.
+- espnet: push only to `origin` (`<github-user>/espnet`), never `upstream`. A push waits for your OK while a PR from
+  that branch is open.
+- Never force-push, never rewrite history.
+- Cluster commit author: set per repo (Delta's identity, also used on Babel).
+- Optional: `git -C /path/to/cluster/root/espnet remote set-url --push upstream DISABLED`.
+
+## Not built yet
+
+- **The runner:** job submission, code commits at submit and at results-final, run records.
+- **New-work creation** (`tools/work.py new`).
+- **Split and merge of works**, then moving ctc and contamination.
+- **Moving a work between clusters**: decided by the orchestrator and compute, with your yes.
+- VS Code on Babel through the session job.

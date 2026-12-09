@@ -1,0 +1,6 @@
+local/
+__pycache__/
+projects/
+config/compute_watch.json
+config/approvals.json
+config/site.json
