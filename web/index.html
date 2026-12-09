@@ -156,7 +156,7 @@ details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}detail
 .apprcard{border:1px solid var(--line);border-left:3px solid #E5484D;border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:13px}
 .coderow{display:flex;gap:10px;padding:5px 0;border-top:1px solid #F0F1F3;font-size:13px;line-height:1.5}.coderow:first-child{border-top:0}
 .codelab{flex:0 0 46px;font-size:11px;font-weight:700;color:#1E40AF;padding-top:2px}.codelab.in{color:#6B7280}.codewarn{color:#B45309;font-size:12.5px}
-.proj[draggable]{cursor:grab;user-select:none}.proj.dropto{box-shadow:inset 0 2px 0 #5B8CFF}
+.proj[data-proj]{user-select:none;touch-action:none}.proj.dragsrc{opacity:.45}body.dragging,body.dragging *{cursor:grabbing!important}.proj.dropto{box-shadow:inset 0 2px 0 #5B8CFF}
 .docmd .codeblk{white-space:pre;overflow-x:auto;max-width:100%}
 .chiprow{display:flex;gap:6px;flex-wrap:wrap;padding:2px 2px}.wchip{display:inline-flex;align-items:center;gap:4px;font-size:12px}.wchip.on{border-color:var(--blue);background:#EEF2FE}
 .donerow>summary{cursor:pointer;font-size:12px;color:var(--muted);padding:4px 6px}.donerow[open]>summary{margin-bottom:6px}
@@ -443,13 +443,33 @@ function projLabel(p) {
   const b = p.name.split(/[_-]/)[0];
   return b.length <= 4 ? b.toUpperCase() : b[0].toUpperCase() + b.slice(1, 6);
 }
-function dragProj(e, name) { S.dragging = true; e.dataTransfer.setData('text/plain', name); e.dataTransfer.effectAllowed = 'move'; }
-async function dropProj(e, target) {
-  e.preventDefault(); S.dragging = false; const name = e.dataTransfer.getData('text/plain'); if (!name || name === target) return renderSide();
-  const names = S.projects.map((p) => p.name).filter((n) => n !== name);
-  names.splice(names.indexOf(target) + (S.projects.findIndex((p) => p.name === name) < S.projects.findIndex((p) => p.name === target) ? 1 : 0), 0, name);
-  S.projects.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name)); renderSide();
-  await api('/api/project_order', { names });
+function projDown(e, name) {
+  // Mouse/pointer dragging (works in every browser): move > 5 px to start; drop on another project.
+  if (e.button !== 0) return;
+  const x0 = e.clientX, y0 = e.clientY; let target = null;
+  const mv = (ev) => {
+    if (!S.dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+    S.dragging = name; document.body.classList.add('dragging');
+    document.querySelectorAll('.proj[data-proj]').forEach((el) => el.classList.remove('dropto', 'dragsrc'));
+    const src = document.querySelector(`.proj[data-proj="${CSS.escape(name)}"]`); if (src) src.classList.add('dragsrc');
+    const over = document.elementFromPoint(ev.clientX, ev.clientY), el = over && over.closest('.proj[data-proj]');
+    target = el && el.dataset.proj !== name ? el.dataset.proj : null;
+    if (target) el.classList.add('dropto');
+  };
+  const up = async () => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
+    const was = S.dragging; document.body.classList.remove('dragging');
+    if (!was) return;  // a plain click: let onclick open the project
+    setTimeout(() => (S.dragging = false), 0);  // swallow the click that follows the drag
+    if (!target) return renderSide();
+    const names = S.projects.map((p) => p.name).filter((n) => n !== name);
+    const after = S.projects.findIndex((p) => p.name === name) < S.projects.findIndex((p) => p.name === target);
+    names.splice(names.indexOf(target) + (after ? 1 : 0), 0, name);
+    S.projects.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
+    S.dragging = false; renderSide(); S.dragging = true; setTimeout(() => (S.dragging = false), 0);
+    await api('/api/project_order', { names });
+  };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
 function renderSide() {
   if (S.dragging) return;  // don't redraw the sidebar under a drag
@@ -468,7 +488,7 @@ function renderSide() {
       <button class="railbtn ${S.page === 'builder' ? 'on' : ''}" title="Builder" aria-label="Builder" onclick="go('builder')"><svg viewBox="0 0 16 16"><path d="M10.5 2.5a3 3 0 0 0-3.4 4L2.5 11.1l2.4 2.4 4.6-4.6a3 3 0 0 0 4-3.4l-1.8 1.8-1.9-.5-.5-1.9z"/></svg></button>
     </div>
     <div class="full" style="display:flex;flex-direction:column;gap:4px"><div class="lab" style="padding:0 6px 4px;display:flex;justify-content:space-between;align-items:center">Projects<button class="addbtn" title="New project" aria-label="New project" onclick="newDialog('project')">+</button></div>
-      ${S.projects.map((p) => `<div class="proj ${S.page === 'project' && p.name === S.proj ? 'on' : ''}" role="button" tabindex="0" onkeydown="if(event.key==='Enter')this.click()" draggable="true" title="Drag to reorder" ondragend="S.dragging=false;renderSide()" ondragstart="dragProj(event,'${p.name}')" ondragover="event.preventDefault();this.classList.add('dropto')" ondragleave="this.classList.remove('dropto')" ondrop="dropProj(event,'${p.name}')" onclick="pickProject('${p.name}')"><span style="min-width:0" title="${esc(p.title)}">${esc(projLabel(p))}${unreadFor('orch:' + p.name) || unreadFor('work:' + p.name) || unreadFor('rq:' + p.name) ? NEW : ''}<small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.title)}</small></span></div>`).join('')}</div>
+      ${S.projects.map((p) => `<div class="proj ${S.page === 'project' && p.name === S.proj ? 'on' : ''}" role="button" tabindex="0" onkeydown="if(event.key==='Enter')this.click()" data-proj="${p.name}" title="Drag to reorder" onpointerdown="projDown(event,'${p.name}')" onclick="if(S.dragging)return;pickProject('${p.name}')"><span style="min-width:0" title="${esc(p.title)}">${esc(projLabel(p))}${unreadFor('orch:' + p.name) || unreadFor('work:' + p.name) || unreadFor('rq:' + p.name) ? NEW : ''}<small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.title)}</small></span></div>`).join('')}</div>
     <div class="full" style="display:flex;flex-direction:column;gap:4px"><div class="lab" style="padding:0 6px 4px;display:flex;justify-content:space-between;align-items:center">Tasks<button class="addbtn" title="New task" aria-label="New task" onclick="newDialog('task')">+</button></div>
       ${S.tasks.filter((x) => x.status !== 'done').map(taskBtn).join('') || '<span class="hint" style="padding:0 6px;color:var(--sidemuted)">None open.</span>'}
       ${S.tasks.some((x) => x.status === 'done') ? `<details ${S.page === 'task' && (S.tasks.find((x) => x.id === S.task) || {}).status === 'done' ? 'open' : ''}><summary class="lab" style="padding:6px 6px;cursor:pointer">Archived (${S.tasks.filter((x) => x.status === 'done').length})</summary>${S.tasks.filter((x) => x.status === 'done').map(taskBtn).join('')}</details>` : ''}</div>
