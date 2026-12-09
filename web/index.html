@@ -157,6 +157,13 @@ details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}detail
 .coderow{display:flex;gap:10px;padding:5px 0;border-top:1px solid #F0F1F3;font-size:13px;line-height:1.5}.coderow:first-child{border-top:0}
 .codelab{flex:0 0 46px;font-size:11px;font-weight:700;color:#1E40AF;padding-top:2px}.codelab.in{color:#6B7280}.codewarn{color:#B45309;font-size:12.5px}
 .docmd .codeblk{white-space:pre;overflow-x:auto;max-width:100%}
+.tabrows{display:flex;flex-direction:column;gap:4px}.tabrow{display:flex;gap:6px;align-items:flex-start}.tabset{display:flex;gap:5px;flex-wrap:wrap;min-width:0}
+.tablab{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#9AA3AE;width:58px;flex:none;padding-top:7px}
+.pill.lv-orch{border-color:#1F2A44;color:#1F2A44}.pill.lv-orch.on{background:#1F2A44;color:#fff}
+.pill.lv-rq{border-color:#9DB4F7;color:#2F4FB5}.pill.lv-rq.on{background:#4C7BF3;border-color:#4C7BF3;color:#fff}
+.pill.lv-op{border-color:#8FD3C9;color:#0B7A6E}.pill.lv-op.on{background:#0F9F8F;border-color:#0F9F8F;color:#fff}
+.pill.lv-work{border-color:#D1D5DB;color:#4B5563}.pill.lv-work.on{background:#6B7280;border-color:#6B7280;color:#fff}
+.pill.offer{border-style:dashed;background:transparent}
 .chiprow{display:flex;gap:6px;flex-wrap:wrap;padding:2px 2px}.wchip{display:inline-flex;align-items:center;gap:4px;font-size:12px}.wchip.on{border-color:var(--blue);background:#EEF2FE}
 .donerow>summary{cursor:pointer;font-size:12px;color:var(--muted);padding:4px 6px}.donerow[open]>summary{margin-bottom:6px}
 .opgrp{border:1px solid var(--line);border-radius:8px;padding:6px;background:#FAFBFC;display:flex;flex-direction:column;gap:6px}.ophead{cursor:pointer;padding:4px 6px;font-size:13px}
@@ -766,15 +773,19 @@ function closeTab(k, ev) {
   if (S.chatKey === k) setChat('orch:' + S.proj); else renderWorks();
 }
 function chatPills(key) {
+  // Chat tabs in three rows by level: project (orchestrator) · RQ / Op · workers; each level has its own colour.
   const tabs = chatTabs();
   if (!key.startsWith('orch:') && !tabs.includes(key)) { tabs.push(key); saveTabs(); }
+  const level = (k) => { const p = k.split(':'); if (p[0] === 'orch') return 'orch'; if (p[0] === 'rq') return (itemById(p[2]) || {}).type === 'op' ? 'op' : 'rq'; return 'work'; };
   const lab = (k) => { const p = k.split(':'); if (p[0] === 'orch') return 'Orchestrator'; if (p[0] === 'rq') return itemName(itemById(p[2])) || p[2];
-    const w = (S.P.works || []).find((x) => x.id === p[2]); return (w ? workName(w) : p[2]) + ' · worker'; };
+    const w = (S.P.works || []).find((x) => x.id === p[2]); return w ? workName(w) : p[2]; };
   const un = (k) => ((S.unread || {})[k] ? NEW : '');
-  const pill = (k) => `<button class="pill ${k === key ? 'on' : ''}" onclick="setChat('${k}')">${esc(lab(k))}${un(k)}${k.startsWith('orch:') ? '' : `<span class="tabx" title="Close this tab" onclick="closeTab('${k}',event)">×</span>`}</button>`;
-  // what is open on the page but not yet a tab: offered as a faint "+" pill
+  const pill = (k) => `<button class="pill lv-${level(k)} ${k === key ? 'on' : ''}" onclick="setChat('${k}')">${esc(lab(k))}${un(k)}${k.startsWith('orch:') ? '' : `<span class="tabx" title="Close this tab" onclick="closeTab('${k}',event)">×</span>`}</button>`;
   const offer = [S.openRq ? `rq:${S.proj}:${S.openRq}` : null, S.open ? `work:${S.proj}:${S.open}` : null].filter((k) => k && !tabs.includes(k) && k !== key);
-  return [pill('orch:' + S.proj), ...tabs.map(pill)].join('') + offer.map((k) => `<button class="pill offer" title="Open a tab for this chat" onclick="setChat('${k}')">+ ${esc(lab(k))}</button>`).join('');
+  const offerPill = (k) => `<button class="pill offer lv-${level(k)}" title="Open a tab for this chat" onclick="setChat('${k}')">+ ${esc(lab(k))}</button>`;
+  const row = (label, keys, offers) => keys.length || offers.length ? `<div class="tabrow"><span class="tablab">${label}</span><span class="tabset">${keys.map(pill).join('')}${offers.map(offerPill).join('')}</span></div>` : '';
+  const isRq = (k) => ['rq', 'op'].includes(level(k)), isW = (k) => level(k) === 'work';
+  return `<div class="tabrows">${row('Project', ['orch:' + S.proj], [])}${row('RQ / Op', tabs.filter(isRq), offer.filter(isRq))}${row('Workers', tabs.filter(isW), offer.filter(isW))}</div>`;
 }
 function chatTitle(key) {
   if (key.startsWith('orch:')) return 'Orchestrator';
