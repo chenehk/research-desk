@@ -81,6 +81,7 @@ header h1{margin:0;font-size:20px;font-weight:600}
 .pill{border-radius:14px;padding:5px 11px;font-size:12px;border:1px solid #D5D9DE;background:#fff}.pill .tabx{margin-left:6px;opacity:.55;font-weight:600;padding:0 2px;border-radius:4px}.pill .tabx:hover{opacity:1;background:rgba(0,0,0,.12)}
 .pill.offer{border-style:dashed;color:#6B7280;background:transparent}
 .pill.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.dgrip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:2}.dgrip:hover{background:rgba(76,123,243,.25)}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(1240px,100%);background:#fff;border-left:1px solid #D5D9DE;box-shadow:-12px 0 32px rgba(20,23,28,.16);display:flex;flex-direction:column;z-index:20}
 .dl{display:block;width:100%;text-align:left;border:0;white-space:pre;font-size:12px;line-height:1.55;padding:0 14px;background:transparent;cursor:pointer}
 .dl.add{background:#E6F4EA;color:#14532D}.dl.del{background:#FDECEC;color:#7F1D1D}.dl.hunk{background:#F1F3F5;color:var(--muted)}
@@ -1112,12 +1113,19 @@ function selLine(i) {
   S.attach[D.key] = [{ label: `${D.file} · ${D.commit ? String(D.commit).slice(0, 9) : 'working tree'} · lines ${nums[0] ?? '?'}–${nums[nums.length - 1] ?? '?'}`, text: ls.map((l) => l.t).join('\n') }];
   renderDrawer(); rerenderChats();
 }
+function startDrawerGrip(e) {
+  // Drag the drawer's left edge; the width is remembered (localStorage drawerW).
+  const dr = e.currentTarget.parentNode; e.preventDefault(); document.body.style.userSelect = 'none';
+  const mv = (ev) => { const w = Math.max(520, Math.min(innerWidth, innerWidth - ev.clientX)); dr.style.width = w + 'px'; S._drawerW = w; };
+  const up = () => { document.body.style.userSelect = ''; if (S._drawerW) localStorage.setItem('drawerW', S._drawerW); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up);
+}
 function renderDrawer() {
   const D = S.drawer; if (!D) { $('#drawer').innerHTML = ''; return; }
   const d = D.data || {}; const h = d.header || {};
   const [a, b] = D.sel ? [Math.min(D.sel[0], D.sel[1] ?? D.sel[0]), Math.max(D.sel[0], D.sel[1] ?? D.sel[0])] : [-1, -1];
   const chatEl = $('#dchat'); const keep = chatEl && chatEl.innerHTML;
-  $('#drawer').innerHTML = `<div class="drawer">
+  $('#drawer').innerHTML = `<div class="drawer" style="${localStorage.getItem('drawerW') ? 'width:min(' + localStorage.getItem('drawerW') + 'px,100%)' : ''}"><div class="dgrip" title="Drag to change the width (double-click: default)" onmousedown="startDrawerGrip(event)" ondblclick="localStorage.removeItem('drawerW');this.parentNode.style.width=''"></div>
     <div style="padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px">
       <div style="min-width:0"><div><span class="mono" style="font-weight:600;color:#1E40AF">${esc(h.hash || '')}</span> <b>${esc(h.subject || '')}</b></div>
         <div class="hint">${esc(d.host || '')}:${esc(d.repo || '')} · branch <span class="mono">${esc(d.branch || '')}</span> ${h.author ? '· ' + esc(h.author) + ' ' + esc(h.date) : ''}</div>
