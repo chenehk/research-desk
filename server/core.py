@@ -452,7 +452,18 @@ def list_projects():
         pj = rjson(os.path.join(PROJECTS, name, "project.json"))
         if pj:
             out.append(pj)
+    order = settings().get("project_order") or []  # the user's order (drag in the sidebar); new projects go last
+    out.sort(key=lambda p: order.index(p["name"]) if p["name"] in order else len(order))
     return out
+
+
+def set_project_order(names):
+    p = os.path.join(LOCAL, "settings.json")
+    with _lock:
+        s = rjson(p, {}) or {}
+        s["project_order"] = [n for n in names if isinstance(n, str)]
+        wjson(p, s)
+    return {"ok": True}
 
 
 FIG_RE = re.compile(r"!\[([^\]]*)\]\((figs/[^)\s]+)\)")
