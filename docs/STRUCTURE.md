@@ -37,6 +37,8 @@ you ─┬─ Orchestrator    big picture: plan, RQs/Ops, paper
 - **Workers** can't reach the Mac. They append `{"to": "rq"|"orchestrator"|"compute", "text": …}` lines to
   `outbox.jsonl`, and the app delivers them after the worker's turn.
 - Only **you** can conclude an RQ or approve a job. Agents draft and ask.
+- Agents name works, RQs and Ops by **short name**, not by id (each prompt gets a glossary). Any id they still
+  write shows in chat as a coloured tag with the name (RQ blue, Op teal, work grey; hover = id).
 - Each agent is a Claude Code session, run one turn at a time (`claude -p --resume`). Nothing runs on a login node between turns.
 
 ## A project

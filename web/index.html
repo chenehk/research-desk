@@ -164,6 +164,7 @@ details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}detail
 .pill.lv-op{border-color:#8FD3C9;color:#0B7A6E}.pill.lv-op.on{background:#0F9F8F;border-color:#0F9F8F;color:#fff}
 .pill.lv-work{border-color:#D1D5DB;color:#4B5563}.pill.lv-work.on{background:#6B7280;border-color:#6B7280;color:#fff}
 .pill.offer{border-style:dashed;background:transparent}
+.ref{font-weight:600;border-radius:4px;padding:0 4px;white-space:nowrap}.ref-rq{color:#2F4FB5;background:#EEF2FE}.ref-op{color:#0B7A6E;background:#E6F6F3}.ref-work{color:#374151;background:#F1F2F4}
 .chiprow{display:flex;gap:6px;flex-wrap:wrap;padding:2px 2px}.wchip{display:inline-flex;align-items:center;gap:4px;font-size:12px}.wchip.on{border-color:var(--blue);background:#EEF2FE}
 .donerow>summary{cursor:pointer;font-size:12px;color:var(--muted);padding:4px 6px}.donerow[open]>summary{margin-bottom:6px}
 .opgrp{border:1px solid var(--line);border-radius:8px;padding:6px;background:#FAFBFC;display:flex;flex-direction:column;gap:6px}.ophead{cursor:pointer;padding:4px 6px;font-size:13px}
@@ -854,11 +855,38 @@ function startSplit(e) {
   const up = () => { e.target.classList.remove('drag'); localStorage.setItem('chatw', S.chatw || ''); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
   addEventListener('mousemove', mv); addEventListener('mouseup', up); e.preventDefault();
 }
+function nameRefs(html) {
+  // Show ids an agent wrote (exp-012-…, exp-012, rq1, op2) as tags with the short name; skips code, links, pre.
+  const P = S.P; if (!P || !html) return html;
+  const works = P.works || [], items = P.rqs || [];
+  const find = (tok) => {
+    const lo = tok.toLowerCase();
+    const r = items.find((x) => x.id === lo); if (r) return { name: itemName(r), cls: r.type === 'op' ? 'op' : 'rq', id: r.id };
+    const w = works.find((x) => x.id === tok) || (/^exp-\d+$/i.test(tok) ? works.find((x) => x.id.startsWith(lo + '-')) : null);
+    return w ? { name: workName(w), cls: 'work', id: w.id } : null;
+  };
+  const tpl = document.createElement('template'); tpl.innerHTML = html;
+  const walk = document.createTreeWalker(tpl.content, NodeFilter.SHOW_TEXT, { acceptNode: (n) => n.parentElement && n.parentElement.closest('code,pre,a,.ref') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const nodes = []; while (walk.nextNode()) nodes.push(walk.currentNode);
+  const re = /\b(exp-\d{2,}(?:-[A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*)?|(?:rq|op|RQ|OP)\d+)\b/g;
+  nodes.forEach((n) => {
+    if (!re.test(n.nodeValue)) return; re.lastIndex = 0;
+    const frag = document.createDocumentFragment(); let last = 0, m;
+    while ((m = re.exec(n.nodeValue))) {
+      const hit = find(m[1]); if (!hit) continue;
+      frag.append(n.nodeValue.slice(last, m.index));
+      const s = document.createElement('span'); s.className = 'ref ref-' + hit.cls; s.title = hit.id; s.textContent = hit.name; frag.append(s);
+      last = m.index + m[1].length;
+    }
+    if (last) { frag.append(n.nodeValue.slice(last)); n.replaceWith(frag); }
+  });
+  return tpl.innerHTML;
+}
 function msgHTML(m) {
-  if (m.role === 'user' && m.from) return `<div class="peer"><div class="peerlab">${m.reply ? 'Reply from' : 'From'} ${esc(m.from_label || m.from)} <button class="peerlink" onclick="openPeer('${esc(m.from)}')">open chat</button></div><div class="chatmd">${md(m.text, null, true)}</div></div>`;
+  if (m.role === 'user' && m.from) return `<div class="peer"><div class="peerlab">${m.reply ? 'Reply from' : 'From'} ${esc(m.from_label || m.from)} <button class="peerlink" onclick="openPeer('${esc(m.from)}')">open chat</button></div><div class="chatmd">${nameRefs(md(m.text, null, true))}</div></div>`;
   if (m.role === 'user') return `<div class="me ${m.auto ? 'auto' : ''}">${(m.attachments || []).map((a) => `<div class="att mono">${esc(a.label)}</div>`).join('')}${esc(m.text)}</div>`;
-  if (m.role === 'system') return `<div class="hint" style="align-self:center">${esc(m.text)}</div>`;
-  return `<div class="ag"><div class="chatmd">${md(m.text, null, true)}</div>${m.steps && m.steps.length ? `<details class="steps"><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}</div>`;
+  if (m.role === 'system') return `<div class="hint" style="align-self:center">${nameRefs(esc(m.text))}</div>`;
+  return `<div class="ag"><div class="chatmd">${nameRefs(md(m.text, null, true))}</div>${m.steps && m.steps.length ? `<details class="steps"><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}</div>`;
 }
 async function refreshChat(key) {
   const was = S.chats[key] && S.chats[key].busy;

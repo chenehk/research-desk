@@ -919,6 +919,19 @@ def _belongs(proj, wid):
             + (f"\nCommon setup of its works (leave these out of your own setup): {common}" if common else ""))
 
 
+def naming_note(proj=None):
+    """Every agent: name things by their short names, never by bare ids. With a project, a glossary."""
+    s = ("\n\n## Naming things\nWhen you talk to the user, call works, RQs and Ops by their **short name** in bold, e.g. "
+         "**YODAS cleaning**, never only by an id like `exp-012-…`, `rq1` or `op2`. Add the id only where a command or "
+         "path needs it, in backticks after the name.")
+    if proj:
+        rows = [f"{r['id']} = {r.get('title') or r['question'][:60]}" for r in load_rqs(proj) if r.get("status") != "dropped"]
+        rows += [f"{w['id']} = {w.get('short') or w.get('title', '')}" for w in load_works(proj) if w.get("status") != "merged"]
+        if rows:
+            s += f"\nNames in {proj}: " + "; ".join(rows) + "."
+    return s
+
+
 def agent_spec(key):
     """Where and how an agent runs. key: orch:<p> | work:<p>:<id> | compute | builder"""
     kind, *rest = key.split(":")
@@ -960,6 +973,19 @@ def agent_spec(key):
         return {"where": "local", "cwd": APP, "role": "builder", "prompt": role_prompt("builder", app=APP) + peer_note(),
                 "tools": "Read,Grep,Glob,Edit,Write,Bash"}
     raise ValueError(key)
+
+
+def _with_naming(spec_fn):
+    def inner(key):
+        spec = spec_fn(key)
+        parts = key.split(":")
+        proj = parts[1] if parts[0] in ("orch", "rq", "work") and len(parts) > 1 else None
+        spec["prompt"] = spec["prompt"] + naming_note(proj)
+        return spec
+    return inner
+
+
+agent_spec = _with_naming(agent_spec)
 
 
 def agent_send(key, text, attachments=None, auto=False, frm=None, depth=0, is_reply=False):
