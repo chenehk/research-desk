@@ -749,7 +749,7 @@ def refresh_work(proj, wid):
     return r.returncode == 0
 
 
-WORKER_FIELDS = ("status", "short", "summary", "jobs", "code", "next")  # what a worker may set via status.json
+WORKER_FIELDS = ("status", "short", "summary", "jobs", "code", "next", "pr")  # what a worker may set via status.json
 
 
 def _merge_jobs(old, new, cluster):

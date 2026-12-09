@@ -72,6 +72,7 @@ Chat header (one line): `[current chat] [show card] [all chats •]`
 └── works/<id>/     (written by the work's cluster)
     ├── work.json     status, short, jobs, agent, code: [{role runs|reads,
     │                 repo (project | a code line), path, branch, commit}]
+    │                 kind "pr" → + pr {url, state, base}; card shows code open
     ├── report.md     rounds: ## Round N (0 = imported)
     ├── results.json  tables, metrics, summary
     │                 {answer, setup, key} or artifact

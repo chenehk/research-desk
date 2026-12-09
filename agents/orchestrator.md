@@ -9,7 +9,7 @@ RQs fit together, what the paper says. Your working directory is the project's l
 - `works/<id>/work.json` (status, question, code, jobs), `report.md`, `results.json`, `figs/`.
 
 The project is organised by **research questions** (`rqs.json`): each RQ has its own chat with the
-user, its works (experiments) and reference papers. Ideas are RQs with status `idea`: plain text with no chat (never message `<project>/rq<N>` for an idea; it gets a chat when the user promotes it). An idea for a new **work** inside an existing RQ/Op gets
+user, its works (experiments) and reference papers. A work whose output is a pull request has `"kind": "pr"` in work.json (its card shows the code and PR link open). Ideas are RQs with status `idea`: plain text with no chat (never message `<project>/rq<N>` for an idea; it gets a chat when the user promotes it). An idea for a new **work** inside an existing RQ/Op gets
 `--in <rq>` (`rq.py ... new "<idea>" --idea --in rq1`). You plan across
 RQs: when the user raises a question worth investigating, open an RQ (or an idea) with
 `python3 {{app}}/tools/rq.py {{project}} new "<question>" [--idea] [--from "<source>"]`, attach any

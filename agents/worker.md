@@ -35,6 +35,9 @@ Full title: {{title}}
   own scripts; `{"role": "runs", "repo": "<worktree path>", "branch": "…", "commit": "<full hash>"}` for a code line
   (espnet); `{"role": "reads", "repo": "…", "commit": "…", "what": "…"}` for code you only read as input. The app
   merges entries by repo + path and keeps what it already has.
+- **PR works** (`kind: "pr"` in work.json): the code is the result, shown open on the card. Keep `code` at the
+  branch's latest commit and give `pr`: `{"url": "https://github.com/…/pull/N", "state": "draft|open|merged|closed",
+  "base": "espnet/master", "note": "one line on what is left"}`.
 - **Your scripts are yours.** Keep them in `scripts/` in your folder; no other worker edits them, and you never
   edit another work's scripts. To use another work's script, read it at a commit (`role: reads`); a tool several
   works need becomes an Op artifact with versions. Never produce a result from code that is not in git. Give `jobs` as objects, e.g. `[{"slurm_id": "24900026", "name": "pilot", "state": "pending"}]`;

@@ -703,7 +703,11 @@ async function fillWork(id) {
   const rq = rqOfWork(id), rqs = (S.P.rqs || []).filter((r) => r.status !== 'dropped'), isOp = rq && rq.type === 'op';
   const common = rq ? setupHTML(rq.setup, 'common') : '';
   const answer = Array.isArray(sm.answer) ? sm.answer : sm.answer ? [sm.answer] : [];
-  const main = isOp || d.artifact ? `
+  const isPr = d.kind === 'pr', pr = d.pr || {};
+  const prHTML = `<div><div class="kv">Pull request${codeWarn(d) ? ' <span class="codewarn">⚠</span>' : ''}</div>
+      <div>${pr.url ? `<a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title || pr.url.replace(/^https?:\/\/(www\.)?github\.com\//, ''))}</a>` : '<span class="hint">No PR link yet.</span>'}${pr.state ? ` <span class="pdraft">${esc(pr.state)}</span>` : ''}${pr.base ? ` <span class="hint">into <span class="mono">${esc(pr.base)}</span></span>` : ''}</div>
+      ${pr.note ? `<div class="hint">${esc(pr.note)}</div>` : ''}${codeHTML(id, d)}</div>`;
+  const main = isPr ? prHTML : isOp || d.artifact ? `
     <div><div class="kv">Artifact</div>${d.artifact ? `<div><span class="mono">${esc(d.artifact.path || '')}</span>${d.artifact.what ? ` <span class="hint">${esc(d.artifact.what)}</span>` : ''}</div>${d.artifact.table ? keyItem(d, d.artifact.table, base) : ''}` : '<span class="hint">Not recorded yet. Ask the worker to record what it produced and where.</span>'}</div>`
     : `
     <div><div class="kv">Question</div><div>${esc(d.question)}</div></div>
@@ -714,8 +718,8 @@ async function fillWork(id) {
     <details><summary class="kv" style="cursor:pointer">Jobs${live.length ? ` · ${live.length} in the queue` : ''}</summary>
       <div><div class="kv">Running / queued</div>${live.map(jobRow).join('') || '<span class="hint">None.</span>'}</div>
       ${fin.length ? `<div style="margin-top:6px"><div class="kv">Finished (${fin.length})</div>${fin.map(jobRow).join('')}</div>` : ''}</details>
-    <details><summary class="kv" style="cursor:pointer">Code${codeWarn(d) ? ' <span class="codewarn">⚠</span>' : ''}</summary>${codeHTML(id, d)}
-</details>
+    ${isPr ? '' : `<details><summary class="kv" style="cursor:pointer">Code${codeWarn(d) ? ' <span class="codewarn">⚠</span>' : ''}</summary>${codeHTML(id, d)}
+</details>`}
     ${main}
     <details><summary class="kv" style="cursor:pointer">Report</summary>${reportRounds(d.report, base)}</details>
     <div class="hint" style="font-size:12px">Belongs to <select onchange="attachWork('${id}',this.value)" style="max-width:70%;font-size:12px"><option value="">— not in an RQ or Op —</option>${rqs.map((r) => `<option value="${r.id}" ${rq && rq.id === r.id ? 'selected' : ''}>${r.type === 'op' ? 'Op: ' : 'RQ: '}${esc(itemName(r).slice(0, 90))}</option>`).join('')}</select></div>`;
