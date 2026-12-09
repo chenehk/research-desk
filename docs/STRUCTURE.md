@@ -133,15 +133,17 @@ your edits on the Mac (picks, paper, RQs)
 ## Git rules
 
 ```
-research-desk (private, this folder) ──tools/publish.py──▶ public copy ─▶ github.com/<owner>/research-desk
-  full history, your details          drops private files,     own history, no-reply author,
-                                      replaces names/paths,     README + example configs
-                                      stops if any remain
+this folder ──git push──▶ github.com/<owner>/research-desk-private   complete app + private configs
+     │                                                               (restore from here: docs/SETUP.md)
+     └──tools/publish.py──▶ github.com/<owner>/research-desk          public, scrubbed copy, own history
 ```
 
-- **Never published:** `config/site.json` (your GitHub user, paths, names), `config/clusters.json`
-  (an example version is published), `docs/DECISIONS.md`, `scripts/`, `local/`, `projects/`.
-- The builder republishes after every commit.
+- **Private repo:** everything tracked here, including `config/site.json`, `config/clusters.json`,
+  `config/ssh_config`, `docs/DECISIONS.md`, `docs/SETUP.md`, `scripts/`.
+- **Public copy:** drops those, replaces names and paths, and stops if any private detail remains.
+- **In no repo:** `local/` (chats, sessions, unread, tasks) and runtime files (`approvals.json`,
+  `compute_watch.json`). Projects are their own repos (`rd-<p>`).
+- The builder pushes the private repo and republishes after every commit.
 
 - Agents never commit or push. The app does.
 - espnet: push only to `origin` (`<github-user>/espnet`), never `upstream`. A push waits for your OK while a PR from

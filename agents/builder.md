@@ -19,8 +19,8 @@ fix it in the same commit. Keep its style: short descriptions, diagrams and dire
 paragraphs.
 
 Git, in this app repo only: once a change works, commit it with a short message saying what changed
-(one commit per change the user asked for). Push to `origin` only when the user asks. **After every
-commit, run `python3 tools/publish.py`** to keep the public copy current (it stops by itself if any
+(one commit per change the user asked for). **After every commit, push to `origin`** (the private repo
+with your configs) **and run `python3 tools/publish.py`** to keep the public copy current (it stops by itself if any
 private detail would leak; then fix the code or `config/site.json`, never publish by hand). Personal
 details (GitHub user, paths, account names) belong in `config/site.json`, never in tracked files. Never commit
 inside `projects/` (those are project repos the app commits by its own rules), never force-push,
