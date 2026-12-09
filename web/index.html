@@ -326,6 +326,13 @@ async function loadUnread(u) {
   renderSide();
   if (S.page === 'project' && S.P && $('#view') && ['works', 'results'].includes(S.tab)) render();
 }
+function visibleChats() {
+  if (document.hidden) return [];
+  return [mainKey(), S.drawer && S.drawer.key, S.focus && !String(S.focus).startsWith('#') ? S.focus : null, ...Object.keys(S.floats || {}).filter((k) => S.floats[k])].filter(Boolean);
+}
+function sendViewing() { const ks = visibleChats(); if (ks.length) api('/api/viewing', { keys: ks }).catch(() => {}); }
+setInterval(sendViewing, 8000); setTimeout(sendViewing, 1500);
+document.addEventListener('visibilitychange', sendViewing);
 function chatVisible(k) {
   if (document.hidden) return false;
   return ($('#mainchat') && mainKey() === k) || (S.drawer && S.drawer.key === k && $('#dchat')) || (S.floats && S.floats[k]) || S.focus === k;
@@ -471,7 +478,7 @@ function render() {
   const P = S.P;
   $('#hdr').innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
     <div><h1>${esc(P.title)}</h1><div class="hint">${esc(P.name)} · ${rqsOf('open').length} open RQs · ${rqsOf('concluded').length} concluded · ${opsAll().length} ops · ${activeWorks().length} active works</div></div></div>
-    <nav class="tabs">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${id === 'works' && needsYou().length ? NEW : ''}</button>`).join('')}</nav>`;
+    <nav class="tabs">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${tabUnread(id) ? NEW : ''}</button>`).join('')}</nav>`;
   if (['works', 'results', 'ideas'].includes(S.tab)) return renderWorks();
   if (S.tab === 'paper') return renderPaper();
   if (S.tab === 'log') return ($('#view').innerHTML = `<div class="content"><div class="card md" style="max-height:none;flex:1">${md(P.log || '(see log.md)', '')}</div></div>`, loadLog());
@@ -514,10 +521,19 @@ function opCard(r, mode) {
 function plainBox(r, kind, sub, body, ws) {
   S._boxId = r.id;
   const open = S.openRq === r.id;
-  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="openRq('${r.id}')" role="button" aria-expanded="${open}">${esc(itemName(r))}${(S.unread || {})[`rq:${S.proj}:${r.id}`] ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
+  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="openRq('${r.id}')" role="button" aria-expanded="${open}">${esc(itemName(r))}${(S.unread || {})[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => (S.unread || {})[`work:${S.proj}:${w}`]) ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
 }
 function rqsOf(st) { return (S.P.rqs || []).filter((r) => r.status === st); }
 function rqOfWork(id) { return (S.P.rqs || []).find((r) => (r.works || []).includes(id)); }
+function tabUnread(tab) {
+  // a dot on Works / Results when something shown there has an unread reply
+  const u = S.unread || {}, P = S.P || {}, all = P.rqs || [];
+  const settled = (r) => (r.type === 'op' ? r.status === 'done' : r.status === 'concluded');
+  const items = all.filter((r) => r.status !== 'idea' && (tab === 'results' ? settled(r) : tab === 'works' ? !settled(r) : false));
+  if (tab === 'ideas') return all.some((r) => r.status === 'idea' && u[`rq:${S.proj}:${r.id}`]);
+  return items.some((r) => u[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => u[`work:${S.proj}:${w}`]))
+    || (tab === 'works' && (P.works || []).some((w) => !rqOfWork(w.id) && u[`work:${S.proj}:${w.id}`]));
+}
 function needsYou() { return S.P.works.filter((w) => (S.unread || {})['work:' + S.proj + ':' + w.id]); }
 function activeWorks() { return S.P.works.filter((w) => ACTIVE.includes(w.status) || (w.jobs || []).some(JOB_LIVE) || (S.unread || {})['work:' + S.proj + ':' + w.id]); }
 function pickTab(id) { S.tab = id; S.open = null; S.pcolTop = 0; render(); refreshChat(S.chatKey); }  // switching tabs keeps the chat
@@ -608,7 +624,7 @@ function openWork(id) {
 const CHAT_IC = '<svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>';
 function lastChat(p) { const k = (JSON.parse(localStorage.getItem('lastChat') || '{}'))[p]; return k && k.split(':')[1] === p ? k : 'orch:' + p; }
 function setChat(key) {
-  S.chatKey = key; const m = JSON.parse(localStorage.getItem('lastChat') || '{}'); m[S.proj] = key; localStorage.setItem('lastChat', JSON.stringify(m));
+  S.chatKey = key; setTimeout(sendViewing, 0); const m = JSON.parse(localStorage.getItem('lastChat') || '{}'); m[S.proj] = key; localStorage.setItem('lastChat', JSON.stringify(m));
   renderWorks(); refreshChat(key);
 }
 function jobRow(j) { return `<div class="mono" style="font-size:12px">${esc(j.name || '')}  ${esc(j.cluster || '')}/${esc(j.partition || '')}  ${esc(j.slurm_id || '–')}  <b>${esc(j.state || '')}</b>${j.gpus ? '  ' + j.gpus + ' GPU' : ''}</div>`; }

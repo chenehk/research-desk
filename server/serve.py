@@ -110,6 +110,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, core.rq_update(b.pop("project"), b.pop("op"), b.pop("id", None), by_user=by_user, **b))
             if p == "/api/approval":
                 return self.send(200, core.decide_approval(b["id"], b["decision"], b.get("reason", "")))
+            if p == "/api/viewing":
+                return self.send(200, core.viewing(b.get("keys")))
             if p == "/api/restart":
                 return self.send(200, core.request_restart())
             if p == "/api/poll":

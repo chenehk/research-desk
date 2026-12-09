@@ -398,7 +398,19 @@ def unread():
     return rjson(UNREAD, {}) or {}
 
 
+VIEWING = {}  # chat key -> time the page last said it was on screen
+
+
+def viewing(keys):
+    t = time.time()
+    for k in keys or []:
+        VIEWING[k] = t
+    return {"ok": True}
+
+
 def _mark_unread(key, on):
+    if on and time.time() - VIEWING.get(key, 0) < 25:  # you are looking at it: already read
+        return
     with _lock:
         u = unread()
         if bool(u.get(key)) == on:
@@ -1109,7 +1121,7 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
         chat_append(key, out)
         # Every reply is unread until the page shows that chat (the page clears it when it fetches the chat).
         _mark_unread(key, True)
-        if auto:
+        if auto and time.time() - VIEWING.get(key, 0) >= 25:
             notify("Research Desk · " + agent_label(key), out["text"])
         if frm and not is_reply:
             try:
