@@ -8,7 +8,11 @@
     python3 tools/rq.py <project> draft <rq> "<proposed conclusion, with the table it rests on>"
     python3 tools/rq.py <project> attach <rq> <work-id>        (detach: same form)
     python3 tools/rq.py <project> ref <rq> <paper> "<why it matters for this RQ>"
-    python3 tools/rq.py <project> note <rq-or-op> "<insight>" [--from <work-id>]   (appends a dated line to its notes)
+    Insights: a short list of CURRENT statements (aim for 3 or fewer per RQ/Op), one change at a time:
+    python3 tools/rq.py <project> insight <rq> add "<statement + number>" [--from <work-id>]
+    python3 tools/rq.py <project> insight <rq> update <n> "<new statement>" [--from <work-id>]   (old wording kept in history)
+    python3 tools/rq.py <project> insight <rq> retire <n> "<why>"                                  (kept in history)
+    python3 tools/rq.py <project> insights <rq>          (prints the numbered list)
     python3 tools/rq.py <project> setup <rq-or-op> data="YODAS3 German, 100 h" model="OWSM v4 base 102M" ...
         (common setup shared by its works, free-form keys; key= with nothing removes a key)
 
@@ -89,8 +93,23 @@ def main():
         body.update(id=pos[0], work=pos[1])
     elif op == "ref":
         body.update(id=pos[0], paper=pos[1], why=" ".join(pos[2:]))
-    elif op == "note":
+    elif op == "note":  # old form: same as insight add
         body.update(id=pos[0], text=" ".join(pos[1:]), source=o.get("from", ""))
+    elif op == "insight":
+        act = pos[1] if len(pos) > 1 else ""
+        body.update(op="insight", id=pos[0], action=act, source=o.get("from", ""))
+        if act == "add":
+            body.update(text=" ".join(pos[2:]))
+        else:
+            body.update(n=pos[2] if len(pos) > 2 else "", text=" ".join(pos[3:]))
+    elif op == "insights":
+        p = json.loads(urllib.request.urlopen(f"{URL}/api/project/{proj}", timeout=20).read())
+        r = next((x for x in p.get("rqs", []) if x["id"] == pos[0]), None)
+        if not r:
+            print("no such RQ/Op", file=sys.stderr); return 1
+        for i, x in enumerate(r.get("insights") or [], 1):
+            print(f"{i}. {x['text']}" + (f"  [{', '.join(x.get('from') or [])}]" if x.get("from") else ""))
+        return 0
     elif op == "setup":
         body.update(id=pos[0], items=dict(x.split("=", 1) for x in pos[1:] if "=" in x))
     else:

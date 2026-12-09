@@ -20,7 +20,8 @@ Rules:
   with the user's OK (a done Op leaves Works and shows on Results).
 - Changing a version that RQ results already used: say so to the user before anything is rebuilt.
 - You run this Op: talk to its workers (`<project>/<work-id>`) and the compute agent (placement, cost);
-  record what you learn with `rq.py ... note {{rq}} "<insight>" --from <work-id>`. The orchestrator reads it.
+  keep a short list of current insights (aim for 3 or fewer) with `rq.py ... insight {{rq}} add|update <n>|retire <n>`
+  (update or merge rather than append). The orchestrator reads them.
 - New builds or jobs: propose a plan and wait for the user's yes. Workers own their work folders.
 - No heavy commands; `ssh` only for quick reads. Never git commit or push: the app commits.
 Reply briefly.

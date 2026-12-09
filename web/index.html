@@ -515,6 +515,14 @@ function opLine(r) {
   return `${v ? `<b class="mono">${esc(v.label)}</b> <span class="mono hint">${esc(v.path)}${v.commit ? ' @' + esc(String(v.commit).slice(0, 9)) : ''}</span>` : '<span class="hint">no version yet</span>'}
     ${ch.length ? ` · <span style="color:${ok === ch.length ? '#166534' : '#B42318'}">checks ${ok}/${ch.length}</span>` : ''}${(r.consumers || []).length ? ` · used by ${r.consumers.map((c) => esc(itemById(c.id) ? itemName(itemById(c.id)) : (S.P.works.find((w) => w.id === c.id) ? workName(S.P.works.find((w) => w.id === c.id)) : c.id)) + (c.version ? ' (' + esc(c.version) + ')' : '')).join(', ')}` : ''}`;
 }
+function insightsHTML(r) {
+  // current insights (short list) + folded history + folded free-text notes
+  const ins = r.insights || [], hist = (r.insight_history || []).slice().reverse();
+  const h = hist.map((x) => `<div class="hint" style="margin:2px 0">${esc((x.t || '').slice(0, 10))} · <b>${esc(x.action)}</b>${x.old ? ` <s>${esc(x.old)}</s>` : ''}${x.action !== 'retire' ? ' → ' + esc(x.text || '') : ' (' + esc(x.reason || '') + ')'}</div>`).join('');
+  return `<div><div class="kv">Insights</div>${ins.length ? `<ul class="answer">${ins.map((x) => `<li>${esc(x.text)}${(x.from || []).length ? ` <span class="hint">· ${x.from.map((w) => esc(workName((S.P.works || []).find((v) => v.id === w) || { id: w }))).join(', ')}</span>` : ''}</li>`).join('')}</ul>` : '<span class="hint">No insights yet.</span>'}
+    ${hist.length ? `<details><summary class="hint" style="cursor:pointer">How these changed (${hist.length})</summary>${h}</details>` : ''}
+    ${r.notes ? `<details><summary class="hint" style="cursor:pointer">Notes</summary><div class="md" style="max-height:240px">${md(r.notes, '')}</div></details>` : ''}</div>`;
+}
 function opCard(r, mode) {
   // Same compact format on Works and Results: title, (summary line), works lines; details when opened.
   const open = S.openRq === r.id, ws = S.P.works.filter((w) => (r.works || []).includes(w.id)), c = r.cost || {};
@@ -523,7 +531,7 @@ function opCard(r, mode) {
     ${(r.checks || []).length ? `<div><div class="kv">Acceptance checks (${esc((r.version || {}).label || '')})</div>${r.checks.map((x) => `<div>${x.ok ? '✓' : '✗'} <b>${esc(x.name)}</b> <span class="hint">${esc(x.note || '')}</span></div>`).join('')}</div>` : ''}
     ${Object.keys(c).length ? `<div><div class="kv">Cost</div><div>${Object.entries(c).map(([k, v]) => `${esc(k)} <b>${esc(v)}</b>`).join(' · ')}</div></div>` : ''}
     ${(r.versions || []).length ? `<details><summary class="kv" style="cursor:pointer">Earlier versions (${r.versions.length})</summary>${r.versions.map((v) => `<div class="mono" style="font-size:12px">${esc(v.label)} ${esc(v.path)} ${v.commit ? '@' + esc(String(v.commit).slice(0, 9)) : ''} <span class="hint">${esc((v.t || '').slice(0, 10))}</span></div>`).join('')}</details>` : ''}
-    <div><div class="kv">Insights</div>${r.notes ? `<div class="md" style="max-height:240px">${md(r.notes, '')}</div>` : '<span class="hint">No insights yet. The chat records one per result.</span>'}</div>
+    ${insightsHTML(r)}
     <div style="display:flex;gap:6px;justify-content:flex-end">${['in progress', 'done'].filter((s) => s !== r.status).map((s) => `<button class="btn" onclick="rqApi({op:'set',id:'${r.id}',status:'${s}'}).then(render)">Mark ${s}</button>`).join('')}</div></div>` : '';
   const sub = mode === 'results' ? `<div class="psub">${r.version ? `${esc(r.version.label)} · <span class="mono">${esc(r.version.path)}</span>` : 'no version recorded'}</div>` : '';
   return plainBox(r, 'op', sub, body, ws);
@@ -730,7 +738,7 @@ function rqCard(r, mode) {
     ${setupHTML(r.setup) ? `<div><div class="kv">Common setup</div>${setupHTML(r.setup, 'common')}</div>` : ''}
     ${uses.length ? `<div><div class="kv" title="Ops (artifacts) this RQ's results are built on, and which version">Uses</div>${uses.map((o) => { const v = (o.consumers.find((c) => c.id === r.id) || {}).version, cur = (o.version || {}).label;
       return `<div>${esc(itemName(o))}${v ? ` · <span class="mono">${esc(v)}</span>` : ''} <span class="hint">${cur ? (v && v !== cur ? `(newer: ${esc(cur)})` : '') : '(no version recorded yet)'}</span></div>`; }).join('')}</div>` : ''}
-    <div><div class="kv">Insights</div>${r.notes ? `<div class="md" style="max-height:240px">${md(r.notes, '')}</div>` : '<span class="hint">No insights yet. The chat records one per result.</span>'}</div>
+    ${insightsHTML(r)}
     ${(r.refs || []).length ? `<div><div class="kv">Papers</div>${r.refs.map((x) => `<div><span class="mono">${esc(x.paper)}</span> <span class="hint">${esc(x.why)}</span></div>`).join('')}</div>` : ''}
     <div style="display:flex;gap:6px;justify-content:flex-end">${st}</div></div>` : '';
   const sub = r.conclusion && (mode === 'results' || r.status === 'concluded') ? `<div class="psub concl">→ ${esc(r.conclusion)}</div>` : '';

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Send a message to another Research Desk agent.
 
-    python3 tools/ask.py <agent> "<message>"      agent: builder | compute | <project name>
+    python3 tools/ask.py <agent> "<message>" [--fyi]   agent: builder | compute | <project> | <project>/rq<N> | <project>/<work-id>
+                                                       --fyi: a request that needs no reply (the answer is not sent back)
     python3 tools/ask.py --list
 
 Run by an agent during its turn: the desk sets DESK_AGENT (who is sending) and DESK_DEPTH (hops so
@@ -33,7 +34,8 @@ def main():
     if not frm:
         print("DESK_AGENT is not set: only agents started by Research Desk can send messages.", file=sys.stderr)
         return 2
-    r = post("/api/agent_msg", {"from": frm, "to": sys.argv[1], "text": " ".join(sys.argv[2:]),
+    args = [x for x in sys.argv[1:] if x != "--fyi"]
+    r = post("/api/agent_msg", {"from": frm, "to": args[0], "text": " ".join(args[1:]), "fyi": "--fyi" in sys.argv,
                                 "depth": int(os.environ.get("DESK_DEPTH", "0") or 0)})
     if r.get("error"):
         print("Not sent: " + r["error"], file=sys.stderr)

@@ -36,8 +36,12 @@ Rules:
   need not answer (your reply is not sent back).
 - Merging two works (user-approved, content merged by the target's worker first):
   `python3 {{app}}/tools/work.py {{project}} merge <from> <into>` (`--dry` to preview).
-- After each worker result, record what it means with `rq.py ... note {{rq}} "<insight>" --from <work-id>`
-  (one line: the finding, its number, and what it changes). These notes are what the orchestrator reads.
+- **Insights are a short list of what is currently known** (aim for 3 or fewer), not a log. After each worker
+  result: if it says something new, `rq.py ... insight {{rq}} add "<statement + number>" --from <work-id>`; if it
+  refines an existing insight, `insight {{rq}} update <n> "<better statement>"`; if it makes one wrong or obsolete,
+  `insight {{rq}} retire <n> "<why>"`; if it adds nothing, do nothing. Keep each to one or two precise lines with
+  its number; merge related ones (`update` one, `retire` the other). `rq.py ... insights {{rq}}` lists them.
+  Old wordings are kept in the history automatically. These are what the orchestrator reads.
 - No heavy commands; `ssh` only for quick reads. Never git commit or push: the app commits.
 - Keep `log.md` current with decisions the user makes (dated, newest first, tagged `{{rq}}`).
 Reply briefly.

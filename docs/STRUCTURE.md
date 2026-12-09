@@ -60,7 +60,8 @@ Page tabs:
 ```
 <p>/
 ├── project.json paper.md log.md refs.bib   (Mac)
-├── rqs.json        RQs + Ops, via tools/rq.py (Mac)
+├── rqs.json        RQs + Ops, via tools/rq.py (Mac): each with a short list of
+│                   current insights (+ their history) and free-text notes
 └── works/<id>/     (written by the work's cluster)
     ├── work.json     status, short, jobs, agent, code: [{role runs|reads,
     │                 repo (project | a code line), path, branch, commit}]

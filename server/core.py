@@ -661,12 +661,33 @@ def rq_update(proj, op, rid=None, **kw):
                     else:
                         s[k] = v
                 r["setup"] = s
-            elif op == "note":  # append one dated insight (what a worker's result taught us)
-                line = (kw.get("text") or "").strip()
-                if not line:
-                    raise ValueError("note needs text")
-                src = f" ({kw['source']})" if kw.get("source") else ""
-                r["notes"] = ((r.get("notes") or "").rstrip() + f"\n- {now()[:10]}{src}: {line}").lstrip()
+            elif op in ("note", "insight"):  # the RQ's current insights: add / update / retire, one at a time
+                act = kw.get("action") or "add"
+                ins = r.setdefault("insights", [])
+                hist = r.setdefault("insight_history", [])
+                text = (kw.get("text") or "").strip()
+                src = [s for s in str(kw.get("source") or "").replace(",", " ").split() if s]
+                if act == "add":
+                    if not text:
+                        raise ValueError("an insight needs text")
+                    ins.append({"text": text, "from": src, "t": now()})
+                    hist.append({"t": now(), "action": "add", "text": text, "from": src})
+                elif act in ("update", "retire"):
+                    try:
+                        i = int(kw.get("n")) - 1
+                        cur = ins[i]
+                    except (TypeError, ValueError, IndexError):
+                        raise ValueError(f"no insight {kw.get('n')} (there are {len(ins)})")
+                    if act == "update":
+                        if not text:
+                            raise ValueError("update needs the new text")
+                        hist.append({"t": now(), "action": "update", "old": cur["text"], "text": text, "from": src})
+                        cur.update(text=text, t=now(), **({"from": sorted(set(cur.get("from", []) + src))} if src else {}))
+                    else:
+                        hist.append({"t": now(), "action": "retire", "old": cur["text"], "reason": text})
+                        ins.pop(i)
+                else:
+                    raise ValueError("insight action is add, update or retire")
             elif op == "ref":
                 ref = {"paper": kw.get("paper", ""), "why": kw.get("why", "")}
                 if not ref["paper"]:
@@ -1036,7 +1057,7 @@ def deliver_outbox(key, spec, depth=0):
             chat_append(key, {"t": now(), "role": "system", "text": f"(message to {to} not sent: {e})"})
 
 
-def agent_message(frm, to, text, depth=0):
+def agent_message(frm, to, text, depth=0, fyi=False):
     """One agent sends another a message. The recipient's reply comes back to the sender as a new
     message (which starts a turn for it). Hops are counted; past PEER_MAX_DEPTH the send is refused."""
     frm, to = resolve_peer(frm), resolve_peer(to)
@@ -1045,7 +1066,10 @@ def agent_message(frm, to, text, depth=0):
     depth = int(depth or 0) + 1
     if depth > PEER_MAX_DEPTH:
         raise ValueError(f"stopped: {PEER_MAX_DEPTH} agent-to-agent hops in this chain. Ask the user instead.")
-    chat_append(frm, {"t": now(), "role": "system", "text": f"→ sent to {agent_label(to)}: {text[:300]}"})
+    chat_append(frm, {"t": now(), "role": "system", "text": f"→ sent to {agent_label(to)}{' (no reply needed)' if fyi else ''}: {text[:300]}"})
+    if fyi:
+        r = agent_send(to, "[No reply needed] " + text, frm=frm, depth=depth, is_reply=True)
+        return {**r, "to": to, "note": f"Sent to {agent_label(to)}; no reply will come back."}
     r = agent_send(to, text, frm=frm, depth=depth)
     return {**r, "to": to, "note": f"Sent to {agent_label(to)}. Its reply will arrive as a new message to you; end your turn now."}
 

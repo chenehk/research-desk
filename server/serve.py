@@ -97,7 +97,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/logout":
                 return self.send(200, core.close_login(b["cluster"]))
             if p == "/api/agent_msg":
-                return self.send(200, core.agent_message(b["from"], b["to"], b["text"], b.get("depth", 0)))
+                return self.send(200, core.agent_message(b["from"], b["to"], b["text"], b.get("depth", 0), bool(b.get("fyi"))))
             if p == "/api/project/new":
                 return self.send(200, core.create_project(b["name"], b.get("title", ""), b.get("sections") or []))
             if p == "/api/task/new":
