@@ -816,15 +816,30 @@ def git_show(proj, wid, commit=None, path=None, worktree=False, idx=0):
     if not repo or code.get("branch") == "not-in-git":
         return {"error": "This work's code is not in git."}
     q = shlex.quote
-    local = repo == "project"  # work-local scripts: the Mac's clone of the project repo
+    local = repo == "project"  # work-local scripts: in the project repo
+    scope = ""
     if local:
-        repo = os.path.join(PROJECTS, proj)
+        a = w.get("agent") or {}
+        if work_in_clone(proj, w):  # the cluster owns works/<id>/: its edits live in the cluster's clone
+            repo, local = clone_path(proj, a["where"]), False
+            host = (clusters_cfg().get(a["where"]) or {}).get("host", a["where"])
+        else:
+            repo = os.path.join(PROJECTS, proj)
+        scope = code.get("path") or f"works/{wid}/scripts"
+        if not commit and not worktree:  # not recorded: the last commit that touched the script
+            c = f"git -C {q(repo)} log -1 --format=%H -- {q(scope)}"
+            r = subprocess.run(["bash", "-c", c], capture_output=True, text=True, timeout=30) if local else None
+            commit = (r.stdout if r else ssh(host, c, timeout=30)[1]).strip()
+    lim = f" -- {q(scope)}" if scope else ""
     if worktree:
         what = "uncommitted changes (working tree vs HEAD)"
         if path:
-            cmd = f"git -C {q(repo)} diff HEAD -- {q(path)} | head -c 200000"
+            cmd = (f"if git -C {q(repo)} ls-files --error-unmatch -- {q(path)} >/dev/null 2>&1; then git -C {q(repo)} diff HEAD -- {q(path)}; "
+                   f"else git -C {q(repo)} diff --no-index /dev/null {q(repo + '/' + path)}; fi | head -c 200000")
         else:
-            cmd = f"git -C {q(repo)} diff HEAD --numstat | head -400; echo '@@HEAD'; git -C {q(repo)} rev-parse --short HEAD"
+            cmd = (f"git -C {q(repo)} diff HEAD --numstat{lim} | head -400; "
+                   f"git -C {q(repo)} ls-files --others --exclude-standard{lim} | head -100 | while read f; do echo \"$(wc -l < {q(repo)}/\"$f\")\t0\t$f\"; done; "
+                   f"echo '@@HEAD'; git -C {q(repo)} rev-parse --short HEAD")
     else:
         if not commit:
             return {"error": "No commit is recorded for this work. Its results came from uncommitted code.", "can_worktree": True}
@@ -833,7 +848,7 @@ def git_show(proj, wid, commit=None, path=None, worktree=False, idx=0):
             cmd = f"git -C {q(repo)} show --format= {q(commit)} -- {q(path)} | head -c 200000"
         else:
             cmd = (f"git -C {q(repo)} show -s --format='%h%x09%s%x09%an%x09%ad' --date=short {q(commit)}; echo '@@FILES'; "
-                   f"git -C {q(repo)} show --format= --numstat {q(commit)} | head -400")
+                   f"git -C {q(repo)} show --format= --numstat {q(commit)}{lim} | head -400")
     if local:
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60)
         rc, out, err = r.returncode, r.stdout, r.stderr
@@ -855,8 +870,10 @@ def git_show(proj, wid, commit=None, path=None, worktree=False, idx=0):
         p = line.split("\t")
         if len(p) == 3:
             files.append({"add": p[0], "del": p[1], "path": p[2]})
+    if not files:
+        header["subject"] = (header.get("subject") or "") + (f" · no uncommitted changes in {scope or 'this repo'}" if worktree else " · no changes in " + (scope or "this commit"))
     return {"what": what, "repo": repo, "host": host, "branch": code.get("branch"), "header": header, "files": files,
-            "worktree": worktree}
+            "worktree": worktree, "commit": commit}
 
 
 # ---------------------------------------------------------------- agents

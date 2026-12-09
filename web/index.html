@@ -650,7 +650,7 @@ function jobRow(j) { return `<div class="mono" style="font-size:12px">${esc(j.na
 function codeList(d) { const c = d.code; return Array.isArray(c) ? c : c && typeof c === 'object' && Object.keys(c).length ? [{ role: 'runs', ...c }] : []; }
 function codeWarn(d) {
   const runs = codeList(d).filter((c) => (c.role || 'runs') === 'runs');
-  return !runs.length ? 'No code recorded for this work.' : runs.some((c) => !c.commit) ? 'Some code that produced the results has no commit recorded.' : '';
+  return !runs.length ? 'No code recorded for this work.' : runs.some((c) => !c.commit && c.repo !== 'project') ? 'Some code that produced the results has no commit recorded.' : '';
 }
 function codeHTML(id, d) {
   // One line per code source: what it is, where, which commit (click = what changed in it), plus optional links.
@@ -661,7 +661,8 @@ function codeHTML(id, d) {
   const rows = cs.map(([c, i]) => {
     const runs = (c.role || 'runs') === 'runs';
     const links = [
-      c.commit ? `<a href="#" title="Show what this commit changed" onclick="openDiff('${id}','${esc(c.commit)}',false,${i});return false">commit <span class="mono">${esc(String(c.commit).slice(0, 9))}</span></a>` : '<span class="codewarn">no commit</span>',
+      c.commit ? `<a href="#" title="Show what this commit changed" onclick="openDiff('${id}','${esc(c.commit)}',false,${i});return false">commit <span class="mono">${esc(String(c.commit).slice(0, 9))}</span></a>`
+        : c.repo === 'project' ? `<a href="#" title="The app commits this work's scripts; shows the last commit that changed them" onclick="openDiff('${id}',null,false,${i});return false">last commit</a>` : '<span class="codewarn">no commit</span>',
       runs && c.branch !== 'not-in-git' ? `<a href="#" title="Changes not committed yet" onclick="openDiff('${id}',null,true,${i});return false">uncommitted changes</a>` : '',
       c.repo !== 'project' && c.host ? vsLink(c.host, c.repo) : ''].filter(Boolean).join(' · ');
     return `<div class="coderow"><span class="codelab ${runs ? '' : 'in'}" title="${runs ? 'code that produced the results' : 'code read as input'}">${runs ? 'Runs' : 'Input'}</span>
@@ -1124,7 +1125,7 @@ function renderDrawer() {
       <button aria-label="Close" onclick="S.drawer=null;renderDrawer()" style="border:0;background:transparent;font-size:20px;width:36px;height:36px">×</button></div>
     <div style="display:flex;flex:1;min-height:0">
       <nav aria-label="Changed files" style="width:230px;flex-shrink:0;border-right:1px solid var(--line);overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:2px">
-        <span class="hint" style="padding:4px 6px">${(d.files || []).length} files</span>
+        <span class="hint" style="padding:4px 6px">${(d.files || []).length ? (d.files || []).length + ' files' : d.error ? '' : 'Nothing changed.'}</span>
         ${(d.files || []).map((f) => `<button onclick="pickFile('${f.path.replace(/'/g, "\\'")}')" style="display:flex;justify-content:space-between;gap:6px;text-align:left;border:0;border-radius:5px;padding:6px 8px;font-size:11px;background:${f.path === D.file ? '#EEF2FE' : 'transparent'}"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.path)}">${esc(f.path)}</span><span class="mono" style="color:#166534">+${esc(f.add)}</span></button>`).join('')}</nav>
       <div style="flex:1;min-width:0;overflow:auto;padding:10px 0"><div class="mono" style="font-size:12px;font-weight:600;padding:0 14px 4px">${esc(D.file || '')}</div>
         <div class="hint" style="padding:0 14px 8px">Click a line, then another, to attach that range to your message.</div>
