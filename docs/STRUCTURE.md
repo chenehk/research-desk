@@ -49,13 +49,14 @@ project (owsm_v5)
 │   └── works   experiments, one worker each
 ├── Ops     artifacts (cache, setup) → "done", versioned
 │   └── works
-└── Ideas   a new RQ, or a new work inside an RQ/Op
+└── Ideas   plain text, no chat: a new RQ, or a new work inside an RQ/Op
 ```
 
 Page tabs:
 - **Works**: every RQ/Op with "● Running" / "✓ Done" work names.
 - **Results**: concluded RQs and done Ops only.
-- **Ideas**, **Paper**, **Log**.
+- **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.
+- **Paper**, **Log**.
 
 Chat header (one line): `[current chat] [show card] [all chats •]`
 - **show card** opens that RQ/Op or work card on the left. **all chats** unfolds the rows of open chats

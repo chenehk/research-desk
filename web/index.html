@@ -165,6 +165,7 @@ details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}detail
 .pill.lv-work{border-color:#D1D5DB;color:#4B5563}.pill.lv-work.on{background:#6B7280;border-color:#6B7280;color:#fff}
 .pill.offer{border-style:dashed;background:transparent}
 .ref{font-weight:600;border-radius:4px;padding:0 4px;white-space:nowrap}.ref-rq{color:#2F4FB5;background:#EEF2FE}.ref-op{color:#0B7A6E;background:#E6F6F3}.ref-work{color:#374151;background:#F1F2F4}
+.idlist{margin:2px 0 6px;padding-left:20px;line-height:1.5}.idlist li{margin:2px 0}.idacts{font-size:12px;white-space:nowrap}.idact{color:#6B7280}.idact.go{color:#2F4FB5}.idnote{display:none;margin:2px 0 4px}.shownote .idnote{display:block}.idgrp{font-weight:600;font-size:13px;margin:6px 2px 0}
 .chiprow{display:flex;gap:6px;flex-wrap:wrap;padding:2px 2px}.wchip{display:inline-flex;align-items:center;gap:4px;font-size:12px}.wchip.on{border-color:var(--blue);background:#EEF2FE}
 .donerow>summary{cursor:pointer;font-size:12px;color:var(--muted);padding:4px 6px}.donerow[open]>summary{margin-bottom:6px}
 .opgrp{border:1px solid var(--line);border-radius:8px;padding:6px;background:#FAFBFC;display:flex;flex-direction:column;gap:6px}.ophead{cursor:pointer;padding:4px 6px;font-size:13px}
@@ -549,7 +550,7 @@ function tabUnread(tab) {
   const u = S.unread || {}, P = S.P || {}, all = P.rqs || [];
   const settled = (r) => (r.type === 'op' ? r.status === 'done' : r.status === 'concluded');
   const items = all.filter((r) => r.status !== 'idea' && (tab === 'results' ? settled(r) : tab === 'works' ? !settled(r) : false));
-  if (tab === 'ideas') return all.some((r) => r.status === 'idea' && u[`rq:${S.proj}:${r.id}`]);
+  if (tab === 'ideas') return false;  // ideas have no chat
   return items.some((r) => u[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => u[`work:${S.proj}:${w}`]))
     || (tab === 'works' && (P.works || []).some((w) => !rqOfWork(w.id) && u[`work:${S.proj}:${w.id}`]));
 }
@@ -604,20 +605,18 @@ function renderIdeas() {
   splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Ideas</h2><span class="hint">ask the orchestrator to add one</span></div>${ideasHTML()}`);
 }
 function ideasHTML() {
-  // Two kinds of idea: a new RQ, or a new work inside an existing RQ/Op (parent).
+  // Plain text lists. Ideas have no chat: promoting one makes it an RQ (with its chat); a work idea is sent to its RQ/Op chat.
   const ideas = rqsOf('idea'), rqIdeas = ideas.filter((r) => !r.parent), workIdeas = ideas.filter((r) => r.parent);
-  const targets = (S.P.rqs || []).filter((x) => (x.type === 'op' ? x.status !== 'done' : x.status === 'open'));
-  const kindSel = (r) => `<select title="What this idea would become" onchange="rqApi({op:'set',id:'${r.id}',parent:this.value}).then(render)" style="font-size:12px;max-width:220px">
-      <option value="" ${!r.parent ? 'selected' : ''}>a new RQ</option>${targets.map((x) => `<option value="${x.id}" ${r.parent === x.id ? 'selected' : ''}>a work in ${esc(itemName(x))}</option>`).join('')}</select>`;
-  const card = (r, actions) => `<div class="work"><div class="workhead" style="cursor:default;padding:8px 12px"><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="mono hint">${esc((r.created || '').slice(0, 10))}${r.from ? ' · from ' + esc(r.from) : ''}</span><span style="font-weight:500">${esc(r.question)}</span>${r.notes ? `<span class="hint">${esc(r.notes)}</span>` : ''}</span>
-      <span style="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end">${kindSel(r)}<button class="btn" onclick="rqApi({op:'set',id:'${r.id}',status:'dropped'}).then(render)">Drop</button>${actions}</span></div></div>`;
-  const promote = (r) => `<button class="btn go" onclick="rqApi({op:'set',id:'${r.id}',status:'open'}).then(()=>{S.tab='works';S.openRq='${r.id}';S.chatKey='rq:${S.proj}:${r.id}';render();refreshChat(S.chatKey)})">Promote to RQ</button>`;
-  const send = (r) => `<button class="btn go" title="Sends this idea to that RQ/Op chat as your message, to plan it as a work" onclick="sendIdea('${r.id}')">Plan it there</button>`;
+  const act = (lab, js, go) => `<a href="#" class="idact ${go ? 'go' : ''}" onclick="${js};return false">${lab}</a>`;
+  const drop = (r) => act('drop', `rqApi({op:'set',id:'${r.id}',status:'dropped'}).then(render)`);
+  const promote = (r) => act('promote to RQ', `rqApi({op:'set',id:'${r.id}',status:'open'}).then(()=>{S.tab='works';S.openRq='${r.id}';S.chatKey='rq:${S.proj}:${r.id}';render();refreshChat(S.chatKey)})`, 1);
+  const line = (r, a) => `<li title="${esc((r.created || '').slice(0, 10))}${r.from ? ' · from ' + esc(r.from) : ''}">${esc(r.question)} <span class="idacts">${r.notes ? `<a href="#" class="idact" onclick="this.closest('li').classList.toggle('shownote');return false">notes</a> · ` : ''}${a} · ${drop(r)}</span>${r.notes ? `<div class="hint idnote">${esc(r.notes)}</div>` : ''}</li>`;
   const groups = [...new Set(workIdeas.map((r) => r.parent))];
-  return `<div class="sec">New research questions <span class="hint">Promote makes an RQ (it moves to Works)</span></div>
-    ${rqIdeas.map((r) => card(r, promote(r))).join('') || '<div class="hint">None.</div>'}
-    <div class="sec">Work ideas <span class="hint">new works inside an existing RQ or Op</span></div>
-    ${groups.map((g) => `<div class="hint" style="font-weight:600;margin:4px 2px 0">${esc(itemName(itemById(g)) || g)}</div>${workIdeas.filter((r) => r.parent === g).map((r) => card(r, send(r))).join('')}`).join('') || '<div class="hint">None.</div>'}
+  return `<div class="sec">New research questions</div>
+    ${rqIdeas.length ? `<ul class="idlist">${rqIdeas.map((r) => line(r, promote(r))).join('')}</ul>` : '<div class="hint">None.</div>'}
+    <div class="sec">Work ideas <span class="hint">inside an existing RQ or Op</span></div>
+    ${groups.map((g) => `<div class="idgrp">${esc(itemName(itemById(g)) || g)}</div><ul class="idlist">${workIdeas.filter((r) => r.parent === g).map((r) => line(r, act('plan it there', `sendIdea('${r.id}')`, 1))).join('')}</ul>`).join('') || '<div class="hint">None.</div>'}
+    <div class="hint" style="margin-top:6px">Ideas are plain notes with no chat. Ask the orchestrator to add, reword or move one.</div>
     ${S.P.ideas_md ? `<details><summary class="hint" style="cursor:pointer;padding:2px 4px">Earlier notes (ideas.md)</summary><div class="card md" style="max-height:none">${md(S.P.ideas_md, '/files/' + S.proj)}</div></details>` : ''}`;
 }
 async function sendIdea(id) {
@@ -774,6 +773,7 @@ function chatTabs() {
   // Open chat tabs per project, kept until closed (localStorage). The orchestrator is always first.
   S.tabs = S.tabs || JSON.parse(localStorage.getItem('chatTabs') || '{}');
   const gone = new Set(((S.P && S.P.works) || []).filter((w) => w.status === 'merged').map((w) => `work:${S.proj}:${w.id}`));
+  ((S.P && S.P.rqs) || []).filter((r) => r.status === 'idea').forEach((r) => gone.add(`rq:${S.proj}:${r.id}`));  // ideas have no chat
   return (S.tabs[S.proj] = (S.tabs[S.proj] || []).filter((k) => k.split(':')[1] === S.proj && !gone.has(k)));
 }
 function saveTabs() { localStorage.setItem('chatTabs', JSON.stringify(S.tabs || {})); }

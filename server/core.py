@@ -943,6 +943,8 @@ def agent_spec(key):
     if kind == "rq":
         proj, rid = rest
         r = rq_get(proj, rid) or {}
+        if r.get("status") == "idea":
+            raise ValueError(f"{rid} is still an idea (plain text, no chat): the user promotes it to an RQ first")
         role = "op" if r.get("type") == "op" else "rq"
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": role,
                 "prompt": role_prompt(role, project=proj, rq=rid, question=r.get("question", ""), app=APP) + peer_note(),
@@ -1539,7 +1541,14 @@ def merge_work(proj, src, into, dry=False):
         sync_soon(proj)
     if rq:
         rq_update(proj, "detach", rq["id"], work=src)
-    with _lock:  # archive the chat, drop the session: nothing will resume it
+    archive_chat(key)
+    plan["done"] = True
+    return plan
+
+
+def archive_chat(key):
+    """Move a chat to local/chats/archive/, drop its session and its unread mark: nothing will resume it."""
+    with _lock:
         cp = chat_path(key)
         if os.path.exists(cp):
             arch = os.path.join(CHATS, "archive")
@@ -1549,8 +1558,6 @@ def merge_work(proj, src, into, dry=False):
         if s.pop(key, None):
             wjson(SESSIONS, s)
     _mark_unread(key, False)
-    plan["done"] = True
-    return plan
 
 
 # ---------------------------------------------------------------- new projects and tasks
