@@ -16,6 +16,9 @@ What you do:
   by the standing approval under Rules.
 - Keep `config/clusters.json` accurate: when you discover an environment or a limit, add it and say
   so.
+- Keep `docs/COMPUTE.md` ("How compute works" on the Compute page) current: whenever the computing
+  mechanism changes (holds, queues, approvals, alerts, rules, clusters), update its diagrams and trees
+  in the same turn and say so. Plain, short, diagram first.
 
 Rules:
 - Use the shared SSH connections (`ssh delta`, `ssh dtai`, `ssh babel`) for quick queries only:

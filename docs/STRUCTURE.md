@@ -86,6 +86,8 @@ Mac  ~/Projects/research-desk/    (app repo)
 ├── agents/       role prompts (orchestrator, rq, op, worker…)
 ├── config/       clusters.json, approvals.json, compute_watch.json
 │                 site.json   your details (never committed)
+├── docs/         STRUCTURE.md (builder: this note) · COMPUTE.md (compute agent:
+│                 shown on the Compute page) · DECISIONS.md · SETUP.md
 ├── tools/        ask.py rq.py move_works.py import_project.py
 │                 publish.py  (builds + pushes the public copy)
 ├── projects/<p>/ project clones (own repos)

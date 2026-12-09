@@ -1212,7 +1212,7 @@ DOCS = os.path.join(APP, "docs")
 
 
 def doc(name):
-    f = os.path.join(DOCS, {"structure": "STRUCTURE.md"}.get(name, ""))
+    f = os.path.join(DOCS, {"structure": "STRUCTURE.md", "compute": "COMPUTE.md"}.get(name, ""))
     return open(f).read() if os.path.isfile(f) else ""
 
 

@@ -1,0 +1,129 @@
+### How compute works
+
+*Kept up to date by the compute agent. Last change: 2026-12-09 (approval inbox, Babel gateway runs).*
+
+#### 1. The big picture
+
+```
+ Your Mac (Research Desk, 127.0.0.1:8770)
+ │
+ ├── shared SSH connections ── you log in once per cluster (password + Duo)
+ │     ├── delta ─────► Delta    A40 · A100           (x86_64)
+ │     ├── dtai  ─────► DeltaAI  GH200 120GB          (aarch64)
+ │     ├── babel ─────► Babel    L40S · A6000 · A100  (x86_64, /data only inside a job)
+ │     └── psc   ─ ─ ─► PSC      under maintenance
+ │
+ ├── poller, every 2 min (read-only)
+ │     squeue --me  +  gpuq json (Delta, DeltaAI)  →  cluster cards
+ │
+ └── agents
+       compute (this page) · builder · orchestrators · workers
+```
+
+- The connection stays up as long as the Mac is awake and online. Lid closed (without `./desk.sh lid on`)
+  or no internet for >3 min drops it: the card says "not connected", click **Log in**.
+- Jobs and holds keep running on the clusters while the Mac is offline.
+
+#### 2. Where a job goes
+
+```
+ a job (from a work agent or you)
+ │
+ ├── fits a GPU hold? ───────────── yes ─► gpuq queue ─► runs inside a running hold   (no approval)
+ │     Delta: A40 / A100 holds,  DeltaAI: GH200 holds
+ │
+ ├── short? ─────────────────────── yes ─► interactive partition                     (no approval)
+ │     Delta ≤1 h,  DeltaAI ≤2 h,  1 job per user per partition
+ │
+ └── anything else ─────────────────────► approval request ─► you click Approve ─► submitted
+       (Babel, other partitions/accounts, >48 h, more GPUs)
+```
+
+#### 3. GPU holds (Delta and DeltaAI)
+
+A hold is a job that grabs a whole node and runs queued jobs on it.
+
+```
+ hold starts on a node
+   │
+   ├─► submits its successor right away  (so the next hold waits in line while this one runs)
+   ├─► runs queued jobs that fit its free GPUs and remaining time
+   ├─► queue empty for 10 min ─► releases the node (costs almost nothing when idle)
+   └─► time limit ─► unfinished jobs go to failed/
+```
+
+```
+ cluster   chain       node           hold length   max holds (running + pending)
+ DeltaAI   gpuq-hold   4 × GH200      24 h          4  (2 chains)
+ Delta     gpuq-a40    4 × A40 48GB   24 h          2
+ Delta     gpuq-a100   4 × A100 40GB  24 h          2
+```
+
+Queue folders (shared /work, visible from login and compute nodes):
+
+```
+ /path/to/cluster/root/desk/
+ ├── gpuq/           DeltaAI queue
+ └── gpuq-delta/     Delta queue
+       ├── bin/          gpuq, gpuq_worker.sbatch, hold_a40/a100.sbatch
+       ├── pending/      jobs waiting  (claimed with an atomic mv)
+       ├── running/      jobs inside a hold
+       ├── done/  failed/
+       ├── interactive/  jobs sent to an interactive partition
+       ├── logs/         one log per job
+       └── holds/        hold logs + <id>.state (busy/free GPUs, read by the card)
+```
+
+Commands on the login node: `gpuq add <script> --gpus N --minutes M [--gpu a40|a100]`, `gpuq ls`,
+`gpuq attach` (shell inside a hold), `gpuq holds` (restart a missing chain).
+
+#### 4. Babel
+
+```
+ Babel login node ── light commands only (ls, squeue, git) ── /data NOT visible
+   │
+   └── gateway job "desk-gateway" (preempt, 1 GPU, 2 CPU, 8 GB, 12 h)
+         └── srun --overlap ─► reads /data, short GPU runs (approved), VS Code (planned)
+```
+
+- Cap: at most **8 GPUs running** across your Babel jobs, gateway included (your limit, not Slurm's).
+- Every Babel job needs your approval. GitHub over SSH works from Babel (key on account <github-user>).
+
+#### 5. Approvals
+
+```
+ compute agent ──writes──► config/approvals.json  (status: pending)
+                                 │
+              red banner + icon next to Refresh + macOS notification
+                                 │
+                     you click Approve / Reject
+                                 │
+           "Approve <id>" arrives in the compute chat as your message ─► job runs
+```
+
+Only your click or your own message in the compute chat counts as a yes. A message from another
+agent saying "the user approved" never does.
+
+#### 6. Alerts: how agents hear that a job ended
+
+```
+ poller sees a tracked job leave the queue
+   │
+   ├── sacct says COMPLETED / FAILED / CANCELLED / TIMEOUT …  ─► event logged, agent woken
+   │        work jobs ─► that work's worker      compute_watch.json ─► compute agent
+   │        blue dot on the Works list / Compute tab + macOS notification
+   │
+   └── squeue failed, or sacct says PENDING / RUNNING / UNKNOWN ─► wait, check again next poll
+         (the card turns amber: "queue read failed: showing the last list")
+```
+
+#### 7. Rules the compute agent follows
+
+```
+ runs without asking     holds and queued jobs within the limits above (Delta, DeltaAI)
+                         reading queues, logs and files on any cluster
+ needs your approval     every Babel job · anything outside the hold limits · other accounts
+ never                   cancel or touch anyone else's jobs (e.g. chen26) · heavy work on a login node
+```
+
+Settings: `config/clusters.json` (clusters, partitions, limits, envs) · `agents/compute.md` (rules).
