@@ -195,6 +195,17 @@ const S = { projects: [], proj: null, P: null, tab: new URLSearchParams(location
 S.side = (new URLSearchParams(location.search).get('side') || localStorage.getItem('side') || '1') !== '0';
 S.page = new URLSearchParams(location.search).get('page') || localStorage.getItem('page') || 'project';
 S.task = localStorage.getItem('task') || null; S.tasks = [];
+{ const q = new URLSearchParams(location.search); S.open = q.get('work') || null; S.openRq = q.get('rq') || null; if (q.get('task')) S.task = q.get('task'); }
+function syncURL() {
+  // The address follows where you are, so a browser refresh comes back to the same page, tab and open card.
+  const q = new URLSearchParams();
+  q.set('page', S.page);
+  if (S.page === 'project' && S.proj) { q.set('p', S.proj); q.set('tab', S.tab || 'works'); if (S.open) q.set('work', S.open); if (S.openRq) q.set('rq', S.openRq); }
+  if (S.page === 'task' && S.task) q.set('task', S.task);
+  if (!S.side) q.set('side', '0');
+  const u = location.pathname + '?' + q.toString();
+  if (u !== location.pathname + location.search) history.replaceState(null, '', u);
+}
 S.chatfs = +localStorage.getItem('chatfs') || 14; S.chatw = localStorage.getItem('chatw') || ''; S.focus = null;
 document.documentElement.style.setProperty('--chatfs', S.chatfs + 'px');
 const $ = (s, r = document) => r.querySelector(s);
@@ -453,6 +464,7 @@ function projLabel(p) {
   return b.length <= 4 ? b.toUpperCase() : b[0].toUpperCase() + b.slice(1, 6);
 }
 function renderSide() {
+  setTimeout(syncURL, 0);
   const el = $('#side'); el.className = S.side ? '' : 'hidden';
   const need = needsLogin();
   renderAlerts();
@@ -487,6 +499,7 @@ function pickProject(n) { S.page = 'project'; localStorage.setItem('page', 'proj
 
 // ---------- header + views
 function render() {
+  setTimeout(syncURL, 0);
   if (S.page !== 'project') return renderAgentPage();
   const P = S.P;
   $('#hdr').innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
@@ -572,6 +585,7 @@ function splitView(left) {
   if (S.open) fillWork(S.open);
 }
 function renderWorks() {
+  setTimeout(syncURL, 0);
   // Works is where the project is organised: every RQ and Op with all its works, ideas, and the add controls.
   if (S.tab === 'results') return renderResults();
   if (S.tab === 'ideas') return renderIdeas();
