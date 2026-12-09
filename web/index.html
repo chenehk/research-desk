@@ -154,7 +154,8 @@ details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}detail
 .apprbtn{position:relative;color:#8A919B}.apprbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.apprbtn.hot{color:#E5484D;border-color:#F3B4B6}
 .apprn{position:absolute;top:-6px;right:-6px;background:#E5484D;color:#fff;font-size:10px;font-weight:700;border-radius:9px;min-width:16px;height:16px;line-height:16px;text-align:center;padding:0 4px}
 .apprcard{border:1px solid var(--line);border-left:3px solid #E5484D;border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:13px}
-.codeent{border-top:1px solid #ECEEF1;padding:6px 0}.codeent.reads{opacity:.85}.codewarn{color:#B45309;font-size:12.5px}
+.coderow{display:flex;gap:10px;padding:5px 0;border-top:1px solid #F0F1F3;font-size:13px;line-height:1.5}.coderow:first-child{border-top:0}
+.codelab{flex:0 0 46px;font-size:11px;font-weight:700;color:#1E40AF;padding-top:2px}.codelab.in{color:#6B7280}.codewarn{color:#B45309;font-size:12.5px}
 .chiprow{display:flex;gap:6px;flex-wrap:wrap;padding:2px 2px}.wchip{display:inline-flex;align-items:center;gap:4px;font-size:12px}.wchip.on{border-color:var(--blue);background:#EEF2FE}
 .donerow>summary{cursor:pointer;font-size:12px;color:var(--muted);padding:4px 6px}.donerow[open]>summary{margin-bottom:6px}
 .opgrp{border:1px solid var(--line);border-radius:8px;padding:6px;background:#FAFBFC;display:flex;flex-direction:column;gap:6px}.ophead{cursor:pointer;padding:4px 6px;font-size:13px}
@@ -635,16 +636,26 @@ function codeWarn(d) {
   return !runs.length ? 'No code recorded for this work.' : runs.some((c) => !c.commit) ? 'Some code that produced the results has no commit recorded.' : '';
 }
 function codeHTML(id, d) {
+  // One line per code source: what it is, where, which commit (click = what changed in it), plus optional links.
   const cs = codeList(d).map((c, i) => [c, i]).sort((a, b) => ((a[0].role || 'runs') === 'runs' ? 0 : 1) - ((b[0].role || 'runs') === 'runs' ? 0 : 1));
   const w = codeWarn(d);
-  return (w ? `<div class="codewarn" style="margin:4px 0">⚠ ${esc(w)} Ask the worker to record it.</div>` : '') + cs.map(([c, i]) => {
-    const runs = (c.role || 'runs') === 'runs', proj = c.repo === 'project';
-    return `<div class="codeent ${runs ? '' : 'reads'}"><span class="badge ${runs ? 'b-running' : 'b-planned'}">${runs ? 'runs' : 'input'}</span>
-      <span class="mono" style="font-size:12px">${esc(proj ? 'project repo' : c.repo || '')}${c.path ? ' · ' + esc(c.path) : ''}${c.branch ? ' · ' + esc(c.branch) : ''}</span>${c.what ? ` <span class="hint">${esc(c.what)}</span>` : ''}
-      <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">${c.commit ? `<button class="chip mono" onclick="openDiff('${id}','${esc(c.commit)}',false,${i})">commit ${esc(String(c.commit).slice(0, 9))}</button>` : '<span class="badge b-needs">no commit</span>'}
-      ${runs && c.branch !== 'not-in-git' ? `<button class="chip" onclick="openDiff('${id}',null,true,${i})">uncommitted changes</button>` : ''}
-      ${!proj && c.host ? vsBtn(c.host, c.repo, 'VS Code') : ''}</div>${c.note ? `<div class="hint">${esc(c.note)}</div>` : ''}</div>`;
-  }).join('') + (d.agent && d.agent.cwd ? `<div style="margin-top:6px">${vsBtn(d.agent.where, d.agent.cwd, 'Work folder in VS Code')}</div>` : '');
+  const where = (c) => c.repo === 'project' ? `this work's scripts${c.path ? ': <span class="mono">' + esc(c.path.replace(/^works\/[^/]+\//, '')) + '</span>' : ''}`
+    : `<span class="mono" title="${esc(c.repo || '')}">${esc((c.repo || '').split('/').filter(Boolean).pop() || '?')}</span>${c.branch ? ` on <span class="mono">${esc(c.branch)}</span>` : ''}${c.path ? ' · <span class="mono">' + esc(c.path) + '</span>' : ''}`;
+  const rows = cs.map(([c, i]) => {
+    const runs = (c.role || 'runs') === 'runs';
+    const links = [
+      c.commit ? `<a href="#" title="Show what this commit changed" onclick="openDiff('${id}','${esc(c.commit)}',false,${i});return false">commit <span class="mono">${esc(String(c.commit).slice(0, 9))}</span></a>` : '<span class="codewarn">no commit</span>',
+      runs && c.branch !== 'not-in-git' ? `<a href="#" title="Changes not committed yet" onclick="openDiff('${id}',null,true,${i});return false">uncommitted changes</a>` : '',
+      c.repo !== 'project' && c.host ? vsLink(c.host, c.repo) : ''].filter(Boolean).join(' · ');
+    return `<div class="coderow"><span class="codelab ${runs ? '' : 'in'}" title="${runs ? 'code that produced the results' : 'code read as input'}">${runs ? 'Runs' : 'Input'}</span>
+      <span>${where(c)}${c.what ? ` <span class="hint">(${esc(c.what)})</span>` : ''}<br><span class="hint">${links}</span>${c.note ? `<br><span class="hint">${esc(c.note)}</span>` : ''}</span></div>`;
+  }).join('');
+  return (w ? `<div class="codewarn" style="margin:4px 0">⚠ ${esc(w)} Ask the worker to record it.</div>` : '') + rows
+    + (d.agent && d.agent.cwd ? `<div class="hint" style="margin-top:6px">Work folder: ${vsLink(d.agent.where, d.agent.cwd)}</div>` : '');
+}
+function vsLink(host, path) {
+  const cid = hostCid(host); if (cid === 'babel') return '';
+  return `<a href="${vscode((S.cfg[cid] || {}).host || host, path)}" title="${esc(path)}">open in VS Code</a>`;
 }
 function setupHTML(s, cls) {
   const es = Object.entries(s || {}).filter(([, v]) => v !== '' && v != null); if (!es.length) return '';
@@ -687,9 +698,10 @@ async function fillWork(id) {
       <div><div class="kv">Running / queued</div>${live.map(jobRow).join('') || '<span class="hint">None.</span>'}</div>
       ${fin.length ? `<div style="margin-top:6px"><div class="kv">Finished (${fin.length})</div>${fin.map(jobRow).join('')}</div>` : ''}</details>
     <details><summary class="kv" style="cursor:pointer">Code${codeWarn(d) ? ' <span class="codewarn">⚠</span>' : ''}</summary>${codeHTML(id, d)}
-      <div style="margin-top:8px"><span class="hint">Belongs to</span> <select onchange="attachWork('${id}',this.value)" style="max-width:100%"><option value="">— not in an RQ or Op —</option>${rqs.map((r) => `<option value="${r.id}" ${rq && rq.id === r.id ? 'selected' : ''}>${r.type === 'op' ? 'Op: ' : 'RQ: '}${esc(itemName(r).slice(0, 90))}</option>`).join('')}</select></div></details>
+</details>
     ${main}
-    <details><summary class="kv" style="cursor:pointer">Report</summary>${reportRounds(d.report, base)}</details>`;
+    <details><summary class="kv" style="cursor:pointer">Report</summary>${reportRounds(d.report, base)}</details>
+    <div class="hint" style="font-size:12px">Belongs to <select onchange="attachWork('${id}',this.value)" style="max-width:70%;font-size:12px"><option value="">— not in an RQ or Op —</option>${rqs.map((r) => `<option value="${r.id}" ${rq && rq.id === r.id ? 'selected' : ''}>${r.type === 'op' ? 'Op: ' : 'RQ: '}${esc(itemName(r).slice(0, 90))}</option>`).join('')}</select></div>`;
 }
 function resCard(title, inner, caption) { return `<div class="res"><div>${title}${caption ? `<div class="cap">${esc(caption)}</div>` : ''}</div>${inner}</div>`; }
 async function rqApi(body) { const r = await api('/api/rq', { project: S.proj, ...body }); if (r.error) { alert(r.error); return null; } S.P = await api('/api/project/' + S.proj); return r; }
