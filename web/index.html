@@ -154,6 +154,7 @@ details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}detail
 .apprbtn{position:relative;color:#8A919B}.apprbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.apprbtn.hot{color:#E5484D;border-color:#F3B4B6}
 .apprn{position:absolute;top:-6px;right:-6px;background:#E5484D;color:#fff;font-size:10px;font-weight:700;border-radius:9px;min-width:16px;height:16px;line-height:16px;text-align:center;padding:0 4px}
 .apprcard{border:1px solid var(--line);border-left:3px solid #E5484D;border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.codeent{border-top:1px solid #ECEEF1;padding:6px 0}.codeent.reads{opacity:.85}.codewarn{color:#B45309;font-size:12.5px}
 .chiprow{display:flex;gap:6px;flex-wrap:wrap;padding:2px 2px}.wchip{display:inline-flex;align-items:center;gap:4px;font-size:12px}.wchip.on{border-color:var(--blue);background:#EEF2FE}
 .donerow>summary{cursor:pointer;font-size:12px;color:var(--muted);padding:4px 6px}.donerow[open]>summary{margin-bottom:6px}
 .opgrp{border:1px solid var(--line);border-radius:8px;padding:6px;background:#FAFBFC;display:flex;flex-direction:column;gap:6px}.ophead{cursor:pointer;padding:4px 6px;font-size:13px}
@@ -628,6 +629,23 @@ function setChat(key) {
   renderWorks(); refreshChat(key);
 }
 function jobRow(j) { return `<div class="mono" style="font-size:12px">${esc(j.name || '')}  ${esc(j.cluster || '')}/${esc(j.partition || '')}  ${esc(j.slurm_id || '–')}  <b>${esc(j.state || '')}</b>${j.gpus ? '  ' + j.gpus + ' GPU' : ''}</div>`; }
+function codeList(d) { const c = d.code; return Array.isArray(c) ? c : c && typeof c === 'object' && Object.keys(c).length ? [{ role: 'runs', ...c }] : []; }
+function codeWarn(d) {
+  const runs = codeList(d).filter((c) => (c.role || 'runs') === 'runs');
+  return !runs.length ? 'No code recorded for this work.' : runs.some((c) => !c.commit) ? 'Some code that produced the results has no commit recorded.' : '';
+}
+function codeHTML(id, d) {
+  const cs = codeList(d).map((c, i) => [c, i]).sort((a, b) => ((a[0].role || 'runs') === 'runs' ? 0 : 1) - ((b[0].role || 'runs') === 'runs' ? 0 : 1));
+  const w = codeWarn(d);
+  return (w ? `<div class="codewarn" style="margin:4px 0">⚠ ${esc(w)} Ask the worker to record it.</div>` : '') + cs.map(([c, i]) => {
+    const runs = (c.role || 'runs') === 'runs', proj = c.repo === 'project';
+    return `<div class="codeent ${runs ? '' : 'reads'}"><span class="badge ${runs ? 'b-running' : 'b-planned'}">${runs ? 'runs' : 'input'}</span>
+      <span class="mono" style="font-size:12px">${esc(proj ? 'project repo' : c.repo || '')}${c.path ? ' · ' + esc(c.path) : ''}${c.branch ? ' · ' + esc(c.branch) : ''}</span>${c.what ? ` <span class="hint">${esc(c.what)}</span>` : ''}
+      <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">${c.commit ? `<button class="chip mono" onclick="openDiff('${id}','${esc(c.commit)}',false,${i})">commit ${esc(String(c.commit).slice(0, 9))}</button>` : '<span class="badge b-needs">no commit</span>'}
+      ${runs && c.branch !== 'not-in-git' ? `<button class="chip" onclick="openDiff('${id}',null,true,${i})">uncommitted changes</button>` : ''}
+      ${!proj && c.host ? vsBtn(c.host, c.repo, 'VS Code') : ''}</div>${c.note ? `<div class="hint">${esc(c.note)}</div>` : ''}</div>`;
+  }).join('') + (d.agent && d.agent.cwd ? `<div style="margin-top:6px">${vsBtn(d.agent.where, d.agent.cwd, 'Work folder in VS Code')}</div>` : '');
+}
 function setupHTML(s, cls) {
   const es = Object.entries(s || {}).filter(([, v]) => v !== '' && v != null); if (!es.length) return '';
   return `<ul class="setup ${cls || ''}">${es.map(([k, v]) => `<li><b>${esc(k)}:</b> ${esc(typeof v === 'string' ? v : JSON.stringify(v))}</li>`).join('')}</ul>`;
@@ -668,10 +686,7 @@ async function fillWork(id) {
     <details><summary class="kv" style="cursor:pointer">Jobs${live.length ? ` · ${live.length} in the queue` : ''}</summary>
       <div><div class="kv">Running / queued</div>${live.map(jobRow).join('') || '<span class="hint">None.</span>'}</div>
       ${fin.length ? `<div style="margin-top:6px"><div class="kv">Finished (${fin.length})</div>${fin.map(jobRow).join('')}</div>` : ''}</details>
-    <details><summary class="kv" style="cursor:pointer">Code</summary>${code.repo ? `<div class="mono" style="font-size:12px">${esc(code.repo)} · ${esc(code.branch || '')}</div>
-       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${code.commit ? `<button class="chip mono" onclick="openDiff('${id}','${code.commit}')">commit ${esc(String(code.commit).slice(0, 9))}</button>` : '<span class="badge b-needs">no commit recorded</span>'}
-       ${code.branch !== 'not-in-git' ? `<button class="chip" onclick="openDiff('${id}',null,true)">uncommitted changes</button>` : ''}
-       ${code.host ? vsBtn(code.host, code.repo, 'Code in VS Code') : ''}${d.agent && d.agent.cwd ? vsBtn(d.agent.where, d.agent.cwd, 'Work folder in VS Code') : ''}</div>${code.note ? `<div class="hint" style="margin-top:4px">${esc(code.note)}</div>` : ''}` : '<span class="hint">No code repo recorded.</span>'}
+    <details><summary class="kv" style="cursor:pointer">Code${codeWarn(d) ? ' <span class="codewarn">⚠</span>' : ''}</summary>${codeHTML(id, d)}
       <div style="margin-top:8px"><span class="hint">Belongs to</span> <select onchange="attachWork('${id}',this.value)" style="max-width:100%"><option value="">— not in an RQ or Op —</option>${rqs.map((r) => `<option value="${r.id}" ${rq && rq.id === r.id ? 'selected' : ''}>${r.type === 'op' ? 'Op: ' : 'RQ: '}${esc(itemName(r).slice(0, 90))}</option>`).join('')}</select></div></details>
     ${main}
     <details><summary class="kv" style="cursor:pointer">Report</summary>${reportRounds(d.report, base)}</details>`;
@@ -972,17 +987,17 @@ async function renderBuilderMech() {
 }
 
 // ---------- diff drawer
-async function openDiff(work, commit, worktree) {
+async function openDiff(work, commit, worktree, idx) {
   S.drawer = { work, commit, worktree, key: `work:${S.proj}:${work}`, file: null, lines: [], sel: null, data: null };
   $('#drawer').innerHTML = `<div class="drawer"><div style="padding:16px" class="hint">Reading the commit on the cluster…</div></div>`;
-  S.drawer.data = await api(`/api/diff?project=${S.proj}&work=${work}${commit ? '&commit=' + commit : ''}${worktree ? '&worktree=1' : ''}`);
+  S.drawer.data = await api(`/api/diff?project=${S.proj}&work=${work}${commit ? '&commit=' + commit : ''}${worktree ? '&worktree=1' : ''}&idx=${idx || 0}`); S.drawer.idx = idx || 0;
   const f = (S.drawer.data.files || [])[0]; if (f) await pickFile(f.path); else renderDrawer();
   refreshChat(S.drawer.key);
 }
 async function pickFile(path) {
   const D = S.drawer; D.file = path; D.sel = null; D.lines = [];
   renderDrawer();
-  const r = await api(`/api/diff?project=${S.proj}&work=${D.work}${D.commit ? '&commit=' + D.commit : ''}${D.worktree ? '&worktree=1' : ''}&path=${encodeURIComponent(path)}`);
+  const r = await api(`/api/diff?project=${S.proj}&work=${D.work}${D.commit ? '&commit=' + D.commit : ''}${D.worktree ? '&worktree=1' : ''}&idx=${S.drawer.idx || 0}&path=${encodeURIComponent(path)}`);
   let ln = 0; D.lines = (r.diff || r.error || '').split('\n').filter((t) => !/^(diff --git|index |--- |\+\+\+ |new file mode|deleted file mode)/.test(t)).map((t) => {
     const k = t[0]; let n = '';
     if (k === '@') { const m = /\+(\d+)/.exec(t); ln = m ? +m[1] - 1 : ln; } else if (k !== '-') { ln++; n = ln; }

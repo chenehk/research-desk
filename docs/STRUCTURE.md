@@ -62,12 +62,15 @@ Page tabs:
 ├── project.json paper.md log.md refs.bib   (Mac)
 ├── rqs.json        RQs + Ops, via tools/rq.py (Mac)
 └── works/<id>/     (written by the work's cluster)
-    ├── work.json     status, short, code, jobs, agent
+    ├── work.json     status, short, jobs, agent, code: [{role runs|reads,
+    │                 repo (project | a code line), path, branch, commit}]
     ├── report.md     rounds: ## Round N (0 = imported)
     ├── results.json  tables, metrics, summary
     │                 {answer, setup, key} or artifact
     ├── status.json   worker state → merged into work.json
-    ├── figs/ tables/ scripts
+    ├── scripts/      the work's own code (only its worker edits it;
+    │                 others read it at a commit, or it becomes an Op)
+    ├── figs/ tables/
     └── run/ logs/    not tracked
 ```
 

@@ -734,29 +734,58 @@ def _merge_jobs(old, new, cluster):
     return out
 
 
+def code_entries(w):
+    """A work's code as a list of {role: runs|reads, repo, path?, branch?, commit?, host?, what?}.
+    repo "project" = the project repo itself (work-local scripts). An old single dict counts as one 'runs'."""
+    c = w.get("code")
+    if isinstance(c, list):
+        return [dict(x) for x in c if isinstance(x, dict)]
+    if isinstance(c, dict) and c:
+        return [{"role": "runs", **c}]
+    return []
+
+
 def _merge_code(old, new):
-    """status.json may give code as {"branch", "commit", ...} or as "branch @ commit"; keep repo/host."""
-    base = dict(old) if isinstance(old, dict) else {}
-    if isinstance(new, str) and not new.strip():
-        return base  # an empty string never wipes the record
+    """Merge a worker's status.json code into the record: entries matched by (repo, path); a bare
+    "branch @ commit" string or a dict without repo updates the first 'runs' entry. Nothing is wiped."""
+    out = code_entries({"code": old})
     if isinstance(new, str):
+        if not new.strip():
+            return out
         b, _, c = new.partition("@")
-        new = {"branch": b.strip(), "commit": c.strip()} if c.strip() else {"note": new}
-    if isinstance(new, dict):
-        base.update({k: v for k, v in new.items() if v not in ("", None)})
-    return base
+        new = [{"branch": b.strip(), "commit": c.strip()} if c.strip() else {"note": new}]
+    elif isinstance(new, dict):
+        new = [new]
+    for n in new if isinstance(new, list) else []:
+        if not isinstance(n, dict):
+            continue
+        n = {k: v for k, v in n.items() if v not in ("", None)}
+        hit = None
+        if n.get("repo"):
+            hit = next((o for o in out if o.get("repo") == n["repo"] and o.get("path") == n.get("path")), None)
+        else:
+            hit = next((o for o in out if o.get("role", "runs") == "runs"), None)
+        if hit:
+            hit.update(n)
+        else:
+            out.append({"role": "runs", **n})
+    return out
 
 
 # ---------------------------------------------------------------- code diffs
 
-def git_show(proj, wid, commit=None, path=None, worktree=False):
+def git_show(proj, wid, commit=None, path=None, worktree=False, idx=0):
     w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
-    code = w.get("code") or {}
+    ents = code_entries(w)
+    code = ents[idx] if 0 <= idx < len(ents) else {}
     repo, host = code.get("repo"), code.get("host", "delta")
     commit = commit or code.get("commit")
     if not repo or code.get("branch") == "not-in-git":
         return {"error": "This work's code is not in git."}
     q = shlex.quote
+    local = repo == "project"  # work-local scripts: the Mac's clone of the project repo
+    if local:
+        repo = os.path.join(PROJECTS, proj)
     if worktree:
         what = "uncommitted changes (working tree vs HEAD)"
         if path:
@@ -772,7 +801,11 @@ def git_show(proj, wid, commit=None, path=None, worktree=False):
         else:
             cmd = (f"git -C {q(repo)} show -s --format='%h%x09%s%x09%an%x09%ad' --date=short {q(commit)}; echo '@@FILES'; "
                    f"git -C {q(repo)} show --format= --numstat {q(commit)} | head -400")
-    rc, out, err = ssh(host, cmd, timeout=90)
+    if local:
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60)
+        rc, out, err = r.returncode, r.stdout, r.stderr
+    else:
+        rc, out, err = ssh(host, cmd, timeout=90)
     if rc != 0 and not out:
         return {"error": err.strip()[:300] or f"git failed on {host}"}
     if path:

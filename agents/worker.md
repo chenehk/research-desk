@@ -30,8 +30,14 @@ Full title: {{title}}
   `{"status": "done", "summary": "10 corpora pass; 283,294 h kept", "next": ""}`.
   Fields the app reads: `status` (planned | running | handed-back | done), `short` (a 2-4 word name),
   `summary` (one line), `next`, `jobs`, `code`. The app copies them to the project after each turn.
-  Give `code` as an object, e.g. `{"branch": "egs3/yodas-clean", "commit": "<full hash>"}`; the app keeps
-  the repo path and host it already has. Give `jobs` as objects, e.g. `[{"slurm_id": "24900026", "name": "pilot", "state": "pending"}]`;
+  Give `code` as a list, one entry per code source:
+  `{"role": "runs", "repo": "project", "path": "works/<id>/scripts/x.py", "commit": "<project commit>"}` for your
+  own scripts; `{"role": "runs", "repo": "<worktree path>", "branch": "…", "commit": "<full hash>"}` for a code line
+  (espnet); `{"role": "reads", "repo": "…", "commit": "…", "what": "…"}` for code you only read as input. The app
+  merges entries by repo + path and keeps what it already has.
+- **Your scripts are yours.** Keep them in `scripts/` in your folder; no other worker edits them, and you never
+  edit another work's scripts. To use another work's script, read it at a commit (`role: reads`); a tool several
+  works need becomes an Op artifact with versions. Never produce a result from code that is not in git. Give `jobs` as objects, e.g. `[{"slurm_id": "24900026", "name": "pilot", "state": "pending"}]`;
   the app merges them into the job list by Slurm id.
 
 ## The old CLAUDE.md does not apply

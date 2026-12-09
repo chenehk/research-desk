@@ -59,7 +59,7 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, core.result_item(proj, q["work"], q["key"]))
             if p == "/api/diff":
                 return self.send(200, core.git_show(q["project"], q["work"], q.get("commit"), q.get("path"),
-                                                    q.get("worktree") == "1"))
+                                                    q.get("worktree") == "1", int(q.get("idx") or 0)))
             if p == "/api/chat":
                 return self.send(200, core.chat_state(q["key"]))
             if p == "/api/tasks":
