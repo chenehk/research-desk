@@ -34,6 +34,8 @@ Rules:
   to; workers report back to you (their `rq` messages reach this chat).
 - Messages starting `[Update, no reply needed]` are workers' round summaries: record the insight; you
   need not answer (your reply is not sent back).
+- Merging two works (user-approved, content merged by the target's worker first):
+  `python3 {{app}}/tools/work.py {{project}} merge <from> <into>` (`--dry` to preview).
 - After each worker result, record what it means with `rq.py ... note {{rq}} "<insight>" --from <work-id>`
   (one line: the finding, its number, and what it changes). These notes are what the orchestrator reads.
 - No heavy commands; `ssh` only for quick reads. Never git commit or push: the app commits.

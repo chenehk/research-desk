@@ -527,7 +527,7 @@ const JOB_LIVE = (j) => {
   if (cs && cs.state === 'connected') return (cs.jobs || []).some((q) => q.id === id || q.id.startsWith(id + '_'));
   return ['submitted', 'running', 'pending', 'queued', 'RUNNING', 'PENDING'].includes(j.state);
 };
-const WORK_DONE = (w) => ['done', 'complete', 'completed', 'obsolete'].includes(w.status);
+const WORK_DONE = (w) => ['done', 'complete', 'completed', 'obsolete', 'merged'].includes(w.status);
 function workName(w) { return w.short || w.title || w.id; }
 function itemName(r) { return r ? (r.title || r.question) : ''; }
 function itemById(id) { return (S.P && S.P.rqs || []).find((r) => r.id === id); }
@@ -591,7 +591,7 @@ function renderWorks() {
   const live = all.filter((r) => (r.type === 'op' ? r.status !== 'done' : r.status === 'open'));
   const rqsLive = live.filter((r) => r.type !== 'op'), opsLive = live.filter((r) => r.type === 'op');
   const settled = all.filter((r) => (r.type === 'op' ? r.status === 'done' : ['concluded', 'dropped'].includes(r.status)));
-  const loose = S.P.works.filter((w) => !rqOfWork(w.id));
+  const loose = S.P.works.filter((w) => !rqOfWork(w.id) && w.status !== 'merged');
   const box = (r) => (r.type === 'op' ? opCard(r, 'works') : rqCard(r, 'works'));
   splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Works</h2><span class="hint">click to open · pick who to talk to above the chat</span></div>
     ${rqsLive.length ? `<div class="sec">Research questions</div>${rqsLive.map(box).join('')}` : ''}
@@ -606,7 +606,8 @@ function workDots(w) { return SIGNALS.filter(([f]) => f(w)).map(([, c, l]) => `<
 function worksList(ws) {
   // Plain text: "> Running: a, b" and "> Done: c"; each name opens the work card (shown below) and its worker chat.
   const run = ws.filter((w) => !WORK_DONE(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
-  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>${workDots(w)}`;
+  const merged = (w) => (S.P.works || []).filter((m) => m.merged_into === w.id).map((m) => `<span class="hint" title="${esc(m.id)} was merged into this work">+ ${esc(workName(m))}</span>`);
+  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>${merged(w).length ? ' (' + merged(w).join(', ') + ')' : ''}${workDots(w)}`;
   const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${cls === 'run' ? '●' : '✓'} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
   const pid = S._boxId; S._boxId = null; const wi = rqsOf('idea').filter((r) => r.parent && r.parent === pid);
   return line('Running', 'run', run) + line('Done', 'done', done)
@@ -786,7 +787,8 @@ function renderPaper() {
 function chatTabs() {
   // Open chat tabs per project, kept until closed (localStorage). The orchestrator is always first.
   S.tabs = S.tabs || JSON.parse(localStorage.getItem('chatTabs') || '{}');
-  return (S.tabs[S.proj] = (S.tabs[S.proj] || []).filter((k) => k.split(':')[1] === S.proj));
+  const gone = new Set(((S.P && S.P.works) || []).filter((w) => w.status === 'merged').map((w) => `work:${S.proj}:${w.id}`));
+  return (S.tabs[S.proj] = (S.tabs[S.proj] || []).filter((k) => k.split(':')[1] === S.proj && !gone.has(k)));
 }
 function saveTabs() { localStorage.setItem('chatTabs', JSON.stringify(S.tabs || {})); }
 function closeTab(k, ev) {

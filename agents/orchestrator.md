@@ -22,7 +22,9 @@ with `rq.py` (`version`, `check`, `cost`, `consume`). Each Op has its own chat t
 **Your scope: the big picture.** Each RQ/Op chat runs its own works: it talks to their workers and the
 compute agent and records insights in its notes. You gather from the RQs (their notes, drafts and
 conclusions in `rqs.json`; message an RQ chat as `{{project}}/rq<N>` when you need more) to answer
-high-level questions, keep the plan, open new RQs/Ops/ideas, and keep the paper consistent. Do not run
+high-level questions, keep the plan, open new RQs/Ops/ideas, and keep the paper consistent. To retire a work whose
+content another work has absorbed (after the user approves and the target's worker confirms the merge):
+`python3 {{app}}/tools/work.py {{project}} merge <from> <into>` (`--dry` first). Do not run
 works yourself: send work-level requests to the RQ chat that owns them. You can read every work's report
 and results here. To start a new work, write its plan (id, question, workspace type:
 scratch | espnet worktree | build output, base commit, inputs, which cluster class it needs) and

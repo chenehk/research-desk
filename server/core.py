@@ -519,7 +519,7 @@ def project_detail(proj):
         d = os.path.join(base, "works", w["id"])
         res = rjson(os.path.join(d, "results.json"), {}) or {}
         nfig = len([f for f in os.listdir(os.path.join(d, "figs")) if f.endswith(".png")]) if os.path.isdir(os.path.join(d, "figs")) else 0
-        works.append({k: w.get(k) for k in ("id", "title", "question", "status", "section", "kind", "workspace", "code", "jobs", "claims", "agent", "conclusion", "short")}
+        works.append({k: w.get(k) for k in ("id", "title", "question", "status", "section", "kind", "workspace", "code", "jobs", "claims", "agent", "conclusion", "short", "merged_into")}
                      | {"n_tables": len(res.get("tables") or {}), "n_figs": nfig})
     paper = open(os.path.join(base, "paper.md")).read() if os.path.exists(os.path.join(base, "paper.md")) else ""
     ideas = open(os.path.join(base, "ideas.md")).read() if os.path.exists(os.path.join(base, "ideas.md")) else ""
@@ -905,7 +905,7 @@ def agent_spec(key):
         proj = rest[0]
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": "orchestrator",
                 "prompt": role_prompt("orchestrator", project=proj, app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*)"}
     if kind == "rq":
         proj, rid = rest
         r = rq_get(proj, rid) or {}
@@ -913,10 +913,12 @@ def agent_spec(key):
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": role,
                 "prompt": role_prompt(role, project=proj, rq=rid, question=r.get("question", ""), app=APP) + peer_note(),
                 "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(ls:*),"
-                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*)"}
+                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*)"}
     if kind == "work":
         proj, wid = rest
         w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
+        if w.get("status") == "merged":
+            raise ValueError(f"{wid} was merged into {w.get('merged_into')}: talk to that work's worker instead")
         a = w.get("agent") or {}
         return {"where": a.get("where", "local"), "cwd": a.get("cwd") or os.path.join(PROJECTS, proj, "works", wid),
                 "role": "worker", "prompt": role_prompt("worker", project=proj, work=wid, title=w.get("title", ""),
@@ -1203,7 +1205,11 @@ def chat_state(key):
     _mark_unread(key, False)  # the page only fetches chats it is showing
     msgs = chat_load(key)
     partial = rjson(chat_path(key) + ".partial")
-    return {"messages": msgs, "partial": partial, "busy": bool(RUNNING.get(key)), "spec": {k: v for k, v in agent_spec(key).items() if k in ("where", "cwd", "role")}}
+    try:
+        spec = {k: v for k, v in agent_spec(key).items() if k in ("where", "cwd", "role")}
+    except Exception as e:  # e.g. a merged work: its history can still be read
+        spec = {"note": str(e)}
+    return {"messages": msgs, "partial": partial, "busy": bool(RUNNING.get(key)), "spec": spec}
 
 
 # ---------------------------------------------------------------- docs + git
@@ -1435,6 +1441,66 @@ echo MOVED"""
         wjson(HANDOFF, ho)
     res["moved"] = True
     return res
+
+
+# ---------------------------------------------------------------- merging works
+
+def merge_work(proj, src, into, dry=False):
+    """Retire work `src` into `into` (its content already merged by into's worker): status 'merged' +
+    merged_into in src's work.json (where it is owned), src detached from its RQ/Op, its chat archived and
+    its agent session dropped. The folder itself is left as history."""
+    base = os.path.join(PROJECTS, proj, "works")
+    ws, wi = rjson(os.path.join(base, src, "work.json")), rjson(os.path.join(base, into, "work.json"))
+    if not ws or not wi:
+        raise ValueError(f"no such work: {src if not ws else into}")
+    if src == into:
+        raise ValueError("a work cannot be merged into itself")
+    if ws.get("status") == "merged":
+        raise ValueError(f"{src} is already merged into {ws.get('merged_into')}")
+    if wi.get("status") == "merged":
+        raise ValueError(f"{into} is itself merged into {wi.get('merged_into')}")
+    key = f"work:{proj}:{src}"
+    if RUNNING.get(key) or os.path.exists(chat_path(key) + ".partial"):
+        raise ValueError(f"{src}'s worker is mid-turn; try again when it has answered")
+    st = rjson(CLUSTER_STATE, {}) or {}
+    q = {j["id"] for c in st.values() for j in (c.get("jobs") or [])}
+    live = [str(j.get("slurm_id")) for j in ws.get("jobs") or [] if isinstance(j, dict) and str(j.get("slurm_id") or "") in q]
+    if live:
+        raise ValueError(f"{src} still has jobs in the queue: {', '.join(live)}")
+    rq = next((r for r in load_rqs(proj) if src in r.get("works", [])), None)
+    plan = {"merge": src, "into": into, "detach_from": rq["id"] if rq else None,
+            "work_json": "cluster clone" if work_in_clone(proj, ws) else "Mac", "chat": os.path.exists(chat_path(key))}
+    if dry:
+        return plan
+    upd = {"status": "merged", "merged_into": into, "merged": now()}
+    if work_in_clone(proj, ws):  # the cluster owns this work.json: change it there, push, then pull
+        cid = ws["agent"]["where"]
+        host, f = clusters_cfg()[cid]["host"], f"{clone_path(proj, cid)}/works/{src}/work.json"
+        py = ("import json,sys; f=sys.argv[1]; w=json.load(open(f)); w.update(json.loads(sys.argv[2])); "
+              "json.dump(w,open(f,'w'),indent=1)")
+        rc, out, err = ssh(host, f"git -C {shlex.quote(clone_path(proj, cid))} pull -q --rebase --autostash; "
+                                 f"python3 -c {shlex.quote(py)} {shlex.quote(f)} {shlex.quote(json.dumps(upd))}", timeout=90)
+        if rc != 0:
+            raise RuntimeError(f"could not update {src} on {cid}: {(err or out).strip()[:200]}")
+        plan["cluster_sync"] = cluster_sync(proj, cid, f"{src}: merged into {into}")
+        plan["mac_sync"] = mac_sync(proj)
+    else:
+        wjson(os.path.join(base, src, "work.json"), {**ws, **upd})
+        sync_soon(proj)
+    if rq:
+        rq_update(proj, "detach", rq["id"], work=src)
+    with _lock:  # archive the chat, drop the session: nothing will resume it
+        cp = chat_path(key)
+        if os.path.exists(cp):
+            arch = os.path.join(CHATS, "archive")
+            os.makedirs(arch, exist_ok=True)
+            os.replace(cp, os.path.join(arch, os.path.basename(cp)))
+        s = rjson(SESSIONS, {}) or {}
+        if s.pop(key, None):
+            wjson(SESSIONS, s)
+    _mark_unread(key, False)
+    plan["done"] = True
+    return plan
 
 
 # ---------------------------------------------------------------- new projects and tasks

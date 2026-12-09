@@ -88,7 +88,7 @@ Mac  ~/Projects/research-desk/    (app repo)
 │                 site.json   your details (never committed)
 ├── docs/         STRUCTURE.md (builder: this note) · COMPUTE.md (compute agent:
 │                 shown on the Compute page) · DECISIONS.md · SETUP.md
-├── tools/        ask.py rq.py move_works.py import_project.py
+├── tools/        ask.py rq.py work.py (merge) move_works.py import_project.py
 │                 publish.py  (builds + pushes the public copy)
 ├── projects/<p>/ project clones (own repos)
 └── local/        app state, never committed
