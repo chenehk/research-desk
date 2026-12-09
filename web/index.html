@@ -266,7 +266,7 @@ async function loadProjects() {
 async function loadProject() {
   localStorage.setItem('proj', S.proj);
   S.P = await api('/api/project/' + S.proj);
-  S.chatKey = S.chatKey && S.chatKey.includes(':' + S.proj) ? S.chatKey : 'orch:' + S.proj;
+  S.chatKey = S.chatKey && S.chatKey.split(':')[1] === S.proj ? S.chatKey : lastChat(S.proj);
   if (S.page === 'project') { render(); refreshChat(S.chatKey); } else renderAgentPage();
 }
 async function pollProject() {
@@ -463,7 +463,7 @@ function renderSide() {
 
 function j0(x) { return /^\d{4}-/.test(x); }
 async function pollNow(b) { b.innerHTML = IC.wait; await api('/api/poll', {}); await loadClusters(); }
-function pickProject(n) { S.page = 'project'; localStorage.setItem('page', 'project'); S.proj = n; S.open = null; S.openRq = null; S.works = {}; S.items = {}; S.chatKey = 'orch:' + n; loadProject(); renderSide(); }
+function pickProject(n) { S.page = 'project'; localStorage.setItem('page', 'project'); S.proj = n; S.open = null; S.openRq = null; S.works = {}; S.items = {}; S.chatKey = lastChat(n); loadProject(); renderSide(); }
 
 // ---------- header + views
 function render() {
@@ -520,7 +520,7 @@ function rqsOf(st) { return (S.P.rqs || []).filter((r) => r.status === st); }
 function rqOfWork(id) { return (S.P.rqs || []).find((r) => (r.works || []).includes(id)); }
 function needsYou() { return S.P.works.filter((w) => (S.unread || {})['work:' + S.proj + ':' + w.id]); }
 function activeWorks() { return S.P.works.filter((w) => ACTIVE.includes(w.status) || (w.jobs || []).some(JOB_LIVE) || (S.unread || {})['work:' + S.proj + ':' + w.id]); }
-function pickTab(id) { S.tab = id; S.open = null; S.pcolTop = 0; S.chatKey = S.openRq ? `rq:${S.proj}:${S.openRq}` : 'orch:' + S.proj; render(); refreshChat(S.chatKey); }
+function pickTab(id) { S.tab = id; S.open = null; S.pcolTop = 0; render(); refreshChat(S.chatKey); }  // switching tabs keeps the chat
 function fitPanes() {
   // The left column and the chat each scroll on their own, filling the window below the header.
   const v = $('#view'); if (!v) return;
@@ -606,7 +606,11 @@ function openWork(id) {
   renderWorks();
 }
 const CHAT_IC = '<svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>';
-function setChat(key) { S.chatKey = key; renderWorks(); refreshChat(key); }
+function lastChat(p) { const k = (JSON.parse(localStorage.getItem('lastChat') || '{}'))[p]; return k && k.split(':')[1] === p ? k : 'orch:' + p; }
+function setChat(key) {
+  S.chatKey = key; const m = JSON.parse(localStorage.getItem('lastChat') || '{}'); m[S.proj] = key; localStorage.setItem('lastChat', JSON.stringify(m));
+  renderWorks(); refreshChat(key);
+}
 function jobRow(j) { return `<div class="mono" style="font-size:12px">${esc(j.name || '')}  ${esc(j.cluster || '')}/${esc(j.partition || '')}  ${esc(j.slurm_id || '–')}  <b>${esc(j.state || '')}</b>${j.gpus ? '  ' + j.gpus + ' GPU' : ''}</div>`; }
 function setupHTML(s, cls) {
   const es = Object.entries(s || {}).filter(([, v]) => v !== '' && v != null); if (!es.length) return '';
