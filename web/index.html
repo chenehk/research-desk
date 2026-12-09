@@ -891,7 +891,7 @@ function gpuqSummary(id) {
   // Delta/DeltaAI card summary: what the user could start now, what is running, what waits.
   const st = S.clusters[id] || {}, q = st.gpuq || {}, jobs = st.jobs || [], hs = q.holds || [];
   const run = hs.filter((h) => h.state === 'RUNNING'), known = (h) => h.free !== null && h.free !== undefined;
-  const aHeld = run.reduce((a, h) => a + (known(h) ? h.free : 0), 0), aInt = (q.interactive || []).reduce((a, x) => a + (x.available || 0), 0);
+  const aHeld = run.reduce((a, h) => a + (known(h) ? h.free : 0), 0), aInt = q.interactive_available !== undefined ? (q.interactive_available || 0) : Math.max(0, ...(q.interactive || []).map((x) => x.available || 0));  // one interactive job per user per cluster
   const rHeld = run.reduce((a, h) => a + (known(h) ? h.gpus - h.free : 0), 0);
   const mine = jobs.filter((j) => j.state === 'RUNNING' && !HOLD_JOB(j.name));
   const rInt = mine.filter((j) => /-interactive$/.test(j.partition)).reduce((a, j) => a + gresGpus(j.gres), 0);
@@ -905,7 +905,8 @@ function gpuqSummary(id) {
 }
 function interactiveHTML(q) {
   const xs = q.interactive || []; if (!xs.length) return '';
-  return `<div><div class="kv">Interactive partitions</div>${xs.map((x) => `<div>${esc(PART_GPU(x.partition))} interactive: <b>${x.available || 0} GPU${x.available === 1 ? '' : 's'} now</b>, ≤${esc(x.max_minutes || '?')} min <span class="hint">(${x.free || 0} free on idle/mixed nodes${x.max_nodes ? ', ≤' + x.max_nodes + ' nodes' : ''}${x.mine ? ', you already have a job there (1 per user)' : ''}) · <span class="mono">${esc(x.partition)}</span></span></div>`).join('')}</div>`;
+  const mine = q.interactive_mine !== undefined ? q.interactive_mine : xs.reduce((a, x) => a + (x.mine || 0), 0);
+  return `<div><div class="kv">Interactive partitions</div>${mine ? '<div class="hint" style="color:#B45309">You already have an interactive job (1 per user on this cluster).</div>' : ''}${xs.map((x) => `<div>${esc(PART_GPU(x.partition))} interactive: <b>${x.available || 0} GPU${x.available === 1 ? '' : 's'} now</b>, ≤${esc(x.max_minutes || '?')} min <span class="hint">(${x.free || 0} free on idle/mixed nodes${x.max_nodes ? ', ≤' + x.max_nodes + ' nodes' : ''}) · <span class="mono">${esc(x.partition)}</span></span></div>`).join('')}</div>`;
 }
 function gpuBar(id) {
   const c = S.cfg[id] || {}, st = S.clusters[id] || {};

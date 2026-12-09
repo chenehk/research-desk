@@ -1,6 +1,9 @@
 ### How compute works
 
-*Kept up to date by the compute agent. Last change: 2026-12-09 (approval inbox, Babel gateway runs).*
+*Kept up to date by the compute agent. Last change: 2026-12-09 (one interactive job per cluster; approval inbox).*
+
+"GPUs available" on a card = free GPUs in your running holds + what ONE interactive job could get now
+(the best single interactive partition, 0 if you already have an interactive job).
 
 #### 1. The big picture
 
@@ -32,8 +35,9 @@
  ├── fits a GPU hold? ───────────── yes ─► gpuq queue ─► runs inside a running hold   (no approval)
  │     Delta: A40 / A100 holds,  DeltaAI: GH200 holds
  │
- ├── short? ─────────────────────── yes ─► interactive partition                     (no approval)
- │     Delta ≤1 h,  DeltaAI ≤2 h,  1 job per user per partition
+ ├── short, and no interactive job of yours yet? ─ yes ─► interactive partition       (no approval)
+ │     Delta ≤1 h (A40 or A100),  DeltaAI ≤2 h
+ │     ONE interactive job per user per cluster, across all its interactive partitions
  │
  └── anything else ─────────────────────► approval request ─► you click Approve ─► submitted
        (Babel, other partitions/accounts, >48 h, more GPUs)
@@ -87,7 +91,7 @@ Commands on the login node: `gpuq add <script> --gpus N --minutes M [--gpu a40|a
 ```
 
 - Cap: at most **8 GPUs running** across your Babel jobs, gateway included (your limit, not Slurm's).
-- Every Babel job needs your approval. GitHub over SSH works from Babel (key on account <github-user>).
+- Every Babel job needs your approval. GitHub over SSH works from Babel (your Babel key is on your GitHub account).
 
 #### 5. Approvals
 
