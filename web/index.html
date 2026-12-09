@@ -157,7 +157,7 @@ details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}detail
 .coderow{display:flex;gap:10px;padding:5px 0;border-top:1px solid #F0F1F3;font-size:13px;line-height:1.5}.coderow:first-child{border-top:0}
 .codelab{flex:0 0 46px;font-size:11px;font-weight:700;color:#1E40AF;padding-top:2px}.codelab.in{color:#6B7280}.codewarn{color:#B45309;font-size:12.5px}
 .docmd .codeblk{white-space:pre;overflow-x:auto;max-width:100%}
-.tabrows{display:flex;flex-direction:column;gap:4px}.tabrow{display:flex;gap:6px;align-items:flex-start}.tabset{display:flex;gap:5px;flex-wrap:wrap;min-width:0}
+.tabrows{display:flex;flex-direction:column;gap:4px;min-width:0}.tabrow{display:flex;gap:5px;align-items:center;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:1px}.tabrow .pill{flex:none;display:inline-flex;align-items:center;max-width:210px}.pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tablab{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#9AA3AE;width:58px;flex:none;padding-top:7px}
 .pill.lv-orch{border-color:#1F2A44;color:#1F2A44}.pill.lv-orch.on{background:#1F2A44;color:#fff}
 .pill.lv-rq{border-color:#9DB4F7;color:#2F4FB5}.pill.lv-rq.on{background:#4C7BF3;border-color:#4C7BF3;color:#fff}
@@ -769,23 +769,30 @@ function chatTabs() {
 }
 function saveTabs() { localStorage.setItem('chatTabs', JSON.stringify(S.tabs || {})); }
 function closeTab(k, ev) {
-  ev.stopPropagation(); S.tabs[S.proj] = chatTabs().filter((x) => x !== k); saveTabs();
+  ev.stopPropagation(); const p = k.split(':');
+  const drop = p[0] === 'rq' ? new Set([k, ...chatTabs().filter((x) => x.startsWith('work:') && (rqOfWork(x.split(':')[2]) || {}).id === p[2])]) : new Set([k]);
+  S.tabs[S.proj] = chatTabs().filter((x) => !drop.has(x)); saveTabs();
+  if (drop.has(S.chatKey)) { setChat('orch:' + S.proj); return; }
   if (S.chatKey === k) setChat('orch:' + S.proj); else renderWorks();
 }
 function chatPills(key) {
-  // Chat tabs in three rows by level: project (orchestrator) · RQ / Op · workers; each level has its own colour.
+  // Row 1: the orchestrator. Then one row per RQ/Op that has open chats: its own chat first (RQ blue, Op teal),
+  // then its open worker chats (grey). Rows scroll sideways instead of wrapping. Colours = type; dots = unread.
   const tabs = chatTabs();
   if (!key.startsWith('orch:') && !tabs.includes(key)) { tabs.push(key); saveTabs(); }
-  const level = (k) => { const p = k.split(':'); if (p[0] === 'orch') return 'orch'; if (p[0] === 'rq') return (itemById(p[2]) || {}).type === 'op' ? 'op' : 'rq'; return 'work'; };
-  const lab = (k) => { const p = k.split(':'); if (p[0] === 'orch') return 'Orchestrator'; if (p[0] === 'rq') return itemName(itemById(p[2])) || p[2];
-    const w = (S.P.works || []).find((x) => x.id === p[2]); return w ? workName(w) : p[2]; };
   const un = (k) => ((S.unread || {})[k] ? NEW : '');
-  const pill = (k) => `<button class="pill lv-${level(k)} ${k === key ? 'on' : ''}" onclick="setChat('${k}')">${esc(lab(k))}${un(k)}${k.startsWith('orch:') ? '' : `<span class="tabx" title="Close this tab" onclick="closeTab('${k}',event)">×</span>`}</button>`;
-  const offer = [S.openRq ? `rq:${S.proj}:${S.openRq}` : null, S.open ? `work:${S.proj}:${S.open}` : null].filter((k) => k && !tabs.includes(k) && k !== key);
-  const offerPill = (k) => `<button class="pill offer lv-${level(k)}" title="Open a tab for this chat" onclick="setChat('${k}')">+ ${esc(lab(k))}</button>`;
-  const row = (label, keys, offers) => keys.length || offers.length ? `<div class="tabrow"><span class="tablab">${label}</span><span class="tabset">${keys.map(pill).join('')}${offers.map(offerPill).join('')}</span></div>` : '';
-  const isRq = (k) => ['rq', 'op'].includes(level(k)), isW = (k) => level(k) === 'work';
-  return `<div class="tabrows">${row('Project', ['orch:' + S.proj], [])}${row('RQ / Op', tabs.filter(isRq), offer.filter(isRq))}${row('Workers', tabs.filter(isW), offer.filter(isW))}</div>`;
+  const groupOf = (k) => { const p = k.split(':'); if (p[0] === 'rq') return p[2]; const r = rqOfWork(p[2]); return r ? r.id : ''; };
+  const keys = [...tabs]; [S.openRq ? `rq:${S.proj}:${S.openRq}` : null, S.open ? `work:${S.proj}:${S.open}` : null].forEach((k) => { if (k && !keys.includes(k)) keys.push(k); });
+  const offered = (k) => !k.startsWith('orch:') && !tabs.includes(k) && k !== key;
+  const pill = (k, cls, label, closable = true) => `<button class="pill ${cls} ${k === key ? 'on' : ''} ${offered(k) ? 'offer' : ''}" title="${esc(label)}" onclick="setChat('${k}')"><span class="pname">${offered(k) ? '+ ' : ''}${esc(label)}</span>${un(k)}${closable && !offered(k) ? `<span class="tabx" title="Close" onclick="closeTab('${k}',event)">×</span>` : ''}</button>`;
+  const groups = []; keys.forEach((k) => { const g = groupOf(k); if (!groups.includes(g)) groups.push(g); });
+  const rows = groups.map((g) => {
+    const r = g ? itemById(g) : null, rk = g ? `rq:${S.proj}:${g}` : null;
+    const workers = keys.filter((k) => k.startsWith('work:') && groupOf(k) === g);
+    const head = r ? pill(rk, r.type === 'op' ? 'lv-op' : 'lv-rq', itemName(r)) : '<span class="tablab">other</span>';
+    return `<div class="tabrow">${head}${workers.map((k) => { const w = (S.P.works || []).find((x) => x.id === k.split(':')[2]); return pill(k, 'lv-work', w ? workName(w) : k.split(':')[2]); }).join('')}</div>`;
+  });
+  return `<div class="tabrows"><div class="tabrow">${pill('orch:' + S.proj, 'lv-orch', 'Orchestrator', false)}</div>${rows.join('')}</div>`;
 }
 function chatTitle(key) {
   if (key.startsWith('orch:')) return 'Orchestrator';
