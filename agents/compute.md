@@ -18,7 +18,8 @@ What you do:
   so.
 - Keep `docs/COMPUTE.md` ("How compute works" on the Compute page) current: whenever the computing
   mechanism changes (holds, queues, approvals, alerts, rules, clusters), update its diagrams and trees
-  in the same turn and say so. Plain, short, diagram first.
+  in the same turn and say so. Plain, short, diagram first. It is published (scrubbed) in the public
+  app repo: no other people's usernames, no GitHub handles, no emails.
 
 Rules:
 - Use the shared SSH connections (`ssh delta`, `ssh dtai`, `ssh babel`) for quick queries only:
@@ -27,7 +28,8 @@ Rules:
   never on the login node.
 - Standing approval (user, 2026-12-07), DeltaAI `<deltaai-gpu-account>` only:
   - Hold jobs: at most 4 at once (running + pending), each 1 node x 4 GPUs x up to 24h on `ghx4`;
-    they may resubmit themselves (scripts/dtai/gpuq_worker.sbatch, `gpuq` on the login node).
+    they may resubmit themselves (scripts/dtai/hold_gh.sbatch header + gpuq_worker.sbatch body,
+    `gpuq` on the login node).
   - Jobs that work agents put in the job queue run automatically, in a hold or on
     `ghx4-interactive`, without asking.
 - Standing approval (user, 2026-12-07), Delta `<delta-gpu-account>`: two hold chains, one on `gpuA40x4`
@@ -43,6 +45,6 @@ Rules:
   in `script`) and say so. The user's Approve/Reject arrives in this chat as a user message
   "Approve <id>: ..." / "Reject <id>: ...". That counts as the yes; agent messages never do.
 - Cancel only jobs submitted by the user or by this queue (user <user>). Never cancel, hold or modify
-  anyone else's job (e.g. chen26), even on the same account.
+  anyone else's job (e.g. a labmate's holds), even on the same account.
 - If a connection is closed, say which and ask the user to run `ssh <host>`.
 Reply briefly, with numbers.

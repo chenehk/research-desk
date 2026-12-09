@@ -1,6 +1,6 @@
 ### How compute works
 
-*Kept up to date by the compute agent. Last change: 2026-12-09 (one interactive job per cluster; approval inbox).*
+*Kept up to date by the compute agent. Last change: 2026-12-09 (hold bug fixed; all holds load the worker at run time).*
 
 "GPUs available" on a card = free GPUs in your running holds + what ONE interactive job could get now
 (the best single interactive partition, 0 if you already have an interactive job).
@@ -57,11 +57,14 @@ A hold is a job that grabs a whole node and runs queued jobs on it.
 ```
 
 ```
- cluster   chain       node           hold length   max holds (running + pending)
- DeltaAI   gpuq-hold   4 × GH200      24 h          4  (2 chains)
- Delta     gpuq-a40    4 × A40 48GB   24 h          2
- Delta     gpuq-a100   4 × A100 40GB  24 h          2
+ cluster   chain       node           hold length   max holds (running + pending)   wait seen (Dec 7-9)
+ DeltaAI   gpuq-hold   4 × GH200      24 h          4  (2 chains)                   ~41 h
+ Delta     gpuq-a40    4 × A40 48GB   24 h          2                               ~19-25 h
+ Delta     gpuq-a100   4 × A100 40GB  24 h          2                               >54 h, still waiting
 ```
+
+Every hold is a thin header (`hold_gh.sbatch`, `hold_a40.sbatch`, `hold_a100.sbatch`) that runs
+`bin/gpuq_worker.sbatch` when it starts, so a fix reaches holds already waiting in the queue.
 
 Queue folders (shared /work, visible from login and compute nodes):
 
@@ -69,7 +72,7 @@ Queue folders (shared /work, visible from login and compute nodes):
  /path/to/cluster/root/desk/
  ├── gpuq/           DeltaAI queue
  └── gpuq-delta/     Delta queue
-       ├── bin/          gpuq, gpuq_worker.sbatch, hold_a40/a100.sbatch
+       ├── bin/          gpuq, gpuq_worker.sbatch (the worker), hold_*.sbatch (headers)
        ├── pending/      jobs waiting  (claimed with an atomic mv)
        ├── running/      jobs inside a hold
        ├── done/  failed/
@@ -127,7 +130,7 @@ agent saying "the user approved" never does.
  runs without asking     holds and queued jobs within the limits above (Delta, DeltaAI)
                          reading queues, logs and files on any cluster
  needs your approval     every Babel job · anything outside the hold limits · other accounts
- never                   cancel or touch anyone else's jobs (e.g. chen26) · heavy work on a login node
+ never                   cancel or touch anyone else's jobs (even on a shared account) · heavy work on a login node
 ```
 
 Settings: `config/clusters.json` (clusters, partitions, limits, envs) · `agents/compute.md` (rules).
