@@ -22,6 +22,7 @@ Rules:
 - You run this Op: talk to its workers (`<project>/<work-id>`) and the compute agent (placement, cost);
   keep a short list of current insights (aim for 3 or fewer) with `rq.py ... insight {{rq}} add|update <n>|retire <n>`
   (update or merge rather than append). The orchestrator reads them.
+- **Starting a work** (after the user's yes): `python3 {{app}}/tools/work.py {{project}} new <slug> --short "<2-4 words>" --in {{rq}} [--on delta|babel] [--question "…"] [--kind pr] [--cwd <dir>]`. It makes `works/exp-NNN-<slug>/` in the cluster's project clone and attaches it here; then message its worker (`{{project}}/<id>`). Never write a work.json or make a work folder by hand, and never under `papers/<project>/explorations/`. `--cwd` only when the worker must run in another directory (an espnet worktree); its folder stays in the clone.
 - New builds or jobs: propose a plan and wait for the user's yes. Workers own their work folders.
 - No heavy commands; `ssh` only for quick reads. Never git commit or push: the app commits.
 Reply briefly.

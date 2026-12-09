@@ -1468,7 +1468,8 @@ grep -rIl --exclude-dir=__pycache__ {shlex.quote(old)} . 2>/dev/null | sed 's/^/
             res.setdefault("old_path_refs", []).append(line[8:])
     if not go or res["hold"]:
         return res
-    new = {**w, "agent": {**a, "cwd": dest}, "moved_from": f"{cid}:{old}", "moved": now()}
+    split = bool(a.get("folder"))  # the session runs elsewhere (a code worktree): only the folder moves
+    new = {**w, "agent": {**a, "folder": dest} if split else {**a, "cwd": dest}, "moved_from": f"{cid}:{old}", "moved": now()}
     with _sync_lock("mac:" + proj):
         mac_sync(proj)  # flush the Mac's own edits first, so the pull after the move is clean
         script = f"""set -e
@@ -1485,6 +1486,15 @@ echo MOVED"""
             return res
         res["cluster_sync"] = cluster_sync(proj, cid, f"{wid}: moved from {old}")
         res["mac_sync"] = mac_sync(proj)
+    if split:
+        with _lock:
+            ho = rjson(HANDOFF, {}) or {}
+            ho[key] = (f"your work folder moved from {old} to {dest}: write report.md, results.json, status.json, "
+                       f"outbox.jsonl and scripts/ there from now on (your working directory is unchanged). Never "
+                       f"create folders under papers/<project>/explorations/ again.")
+            wjson(HANDOFF, ho)
+        res["moved"] = True
+        return res
     with _lock:  # the Claude session belongs to the old folder: start fresh, with a handoff
         s = rjson(SESSIONS, {}) or {}
         s.pop(key, None)
@@ -1496,6 +1506,46 @@ echo MOVED"""
         wjson(HANDOFF, ho)
     res["moved"] = True
     return res
+
+
+# ---------------------------------------------------------------- new works
+
+def new_work(proj, slug, short, title="", question="", rq=None, where="delta", cwd=None, kind=None):
+    """Create a work in the cluster's project clone: <clone>/works/exp-NNN-<slug>/ with work.json and scripts/,
+    pushed from the cluster and pulled on the Mac, attached to its RQ/Op. cwd: only when the worker's session
+    must run elsewhere (e.g. a code worktree); its folder stays in the clone (agent.folder)."""
+    clone, host = clone_path(proj, where), (clusters_cfg().get(where) or {}).get("host")
+    if not clone or not host:
+        return {"error": f"no project clone on {where!r} (clones are on {', '.join(CLONE_ON)})"}
+    slug = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:40]
+    if not slug or not short:
+        return {"error": "need a slug and a short name"}
+    if rq and not rq_get(proj, rq):
+        return {"error": f"no RQ/Op {rq} in {proj}"}
+    olds = {os.path.dirname((w.get("imported_from") or "").split(":", 1)[-1]) for w in load_works(proj) if ":" in (w.get("imported_from") or "")}
+    rc, out, _ = ssh(host, "ls -1 " + " ".join(shlex.quote(d) for d in [f"{clone}/works", *olds] if d) + " 2>/dev/null", timeout=30)
+    nums = [int(m.group(1)) for x in [w["id"] for w in load_works(proj)] + out.split() for m in [re.match(r"exp-(\d+)", x)] if m]
+    wid = f"exp-{max(nums or [0]) + 1:03d}-{slug}"
+    dest = f"{clone}/works/{wid}"
+    agent = {"where": where, "cwd": cwd or dest, **({"folder": dest} if cwd and cwd.rstrip("/") != dest else {})}
+    w = {"id": wid, "short": short, "title": title or short, "question": question, "status": "planned",
+         **({"kind": kind} if kind else {}), "agent": agent, "code": [], "jobs": [], "created": now()}
+    with _sync_lock("mac:" + proj):
+        mac_sync(proj)
+        script = f"""set -e
+export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'
+git -C {shlex.quote(clone)} pull -q --rebase --autostash
+mkdir -p {shlex.quote(dest)}/scripts && touch {shlex.quote(dest)}/scripts/.keep
+cat > {shlex.quote(dest)}/work.json
+echo MADE"""
+        rc, out, err = ssh(host, script, timeout=120, inp=json.dumps(w, indent=1))
+        if "MADE" not in out:
+            return {"error": (err or out).strip()[-400:]}
+        cluster_sync(proj, where, f"{wid}: new work")
+        mac_sync(proj)
+    if rq:
+        rq_update(proj, "attach", rq, work=wid)
+    return {"id": wid, "folder": dest, "cwd": agent["cwd"], "rq": rq}
 
 
 # ---------------------------------------------------------------- merging works

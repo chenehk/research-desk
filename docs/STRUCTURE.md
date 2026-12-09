@@ -63,6 +63,11 @@ Chat header: the current chat's line (its RQ/Op + open workers, or the orchestra
 - **card** opens that RQ/Op or work card on the left. **⌄** unfolds every line of open chats
   (orchestrator · one row per RQ/Op with its workers); a dot on it = unread in a hidden line.
 
+New work: the RQ/Op chat runs (after your yes)
+`work.py <p> new <slug> --short "…" --in rq1 [--on delta|babel] [--kind pr] [--cwd <worktree>]`
+→ `<clone>/works/exp-NNN-<slug>/` on that cluster → pushed → pulled on the Mac → attached to the RQ/Op.
+Never by hand, never in `papers/…/explorations/`.
+
 ### Project repo (`<github-user>/rd-<p>`)
 
 ```
@@ -172,7 +177,6 @@ this folder ──git push──▶ github.com/<owner>/research-desk-private   c
 ## Not built yet
 
 - **The runner:** job submission, code commits at submit and at results-final, run records.
-- **New-work creation** (`tools/work.py new`).
 - **Split and merge of works**, then moving ctc and contamination.
 - **Moving a work between clusters**: decided by the orchestrator and compute, with your yes.
 - VS Code on Babel through the session job.

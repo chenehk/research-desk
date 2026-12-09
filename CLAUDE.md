@@ -29,5 +29,5 @@ commands only; /data only inside a job. PSC is under maintenance.
 Repos, folders, sync and the git rules: `docs/STRUCTURE.md` (shown on the Builder page; keep it current).
 Pages: one per project, plus Compute (cluster panels + compute agent) and Builder (structure + builder agent).
 
-Not built yet: job submission with automatic commits (runner), new-work creation, the new folder
+Not built yet: job submission with automatic commits (runner), the new folder
 layout on the clusters, GitHub hub sync, Babel gateway job.

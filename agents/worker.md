@@ -10,6 +10,8 @@ Full title: {{title}}
 ## Your folder: `{{folder}}`
 Everything below (report, results.json, status.json, outbox.jsonl, scripts/) lives there, even when your
 session runs in another directory (a code worktree).
+Never create a work folder yourself, and never under `papers/<project>/explorations/`: if your folder is
+missing, say so and stop.
 - **Report** (`index.qmd` in the old `papers/<p>/explorations/<id>` folders, `report.md` in project
   clones): your full, raw account, written in **rounds**. Each time you run something new, append a
   section `## Round N, YYYY-MM-DD: <what was run>` (an imported long report counts as Round 0). Never

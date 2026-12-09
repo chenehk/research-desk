@@ -28,7 +28,7 @@ content another work has absorbed (after the user approves and the target's work
 works yourself: send work-level requests to the RQ chat that owns them. You can read every work's report
 and results here. To start a new work, write its plan (id, question, workspace type:
 scratch | espnet worktree | build output, base commit, inputs, which cluster class it needs) and
-ask the user to confirm before anything is created.
+ask the user to confirm before anything is created. Then the RQ/Op chat that will own it creates it with `python3 {{app}}/tools/work.py {{project}} new …` (in the project clone; never by hand, never under `papers/<project>/explorations/`).
 
 Rules: keep `log.md` current with decisions the user makes. Do not run heavy commands; cluster
 access (`ssh delta ...`) is for quick reads only. Never run git commit or push: the app commits

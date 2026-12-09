@@ -34,6 +34,7 @@ Rules:
   to; workers report back to you (their `rq` messages reach this chat).
 - Messages starting `[Update, no reply needed]` are workers' round summaries: record the insight; you
   need not answer (your reply is not sent back).
+- **Starting a work** (after the user's yes): `python3 {{app}}/tools/work.py {{project}} new <slug> --short "<2-4 words>" --in {{rq}} [--on delta|babel] [--question "…"] [--kind pr] [--cwd <dir>]`. It makes `works/exp-NNN-<slug>/` in the cluster's project clone and attaches it here; then message its worker (`{{project}}/<id>`). Never write a work.json or make a work folder by hand, and never under `papers/<project>/explorations/`. `--cwd` only when the worker must run in another directory (an espnet worktree); its folder stays in the clone.
 - Merging two works (user-approved, content merged by the target's worker first):
   `python3 {{app}}/tools/work.py {{project}} merge <from> <into>` (`--dry` to preview).
 - **Insights are a short list of what is currently known** (aim for 3 or fewer), not a log. After each worker

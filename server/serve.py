@@ -114,6 +114,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, core.viewing(b.get("keys")))
             if p == "/api/project_order":
                 return self.send(200, core.set_project_order(b.get("names") or []))
+            if p == "/api/work_new":
+                return self.send(200, core.new_work(b["project"], b["slug"], b["short"], b.get("title", ""), b.get("question", ""),
+                                                    b.get("rq"), b.get("where", "delta"), b.get("cwd"), b.get("kind")))
             if p == "/api/work_merge":
                 return self.send(200, core.merge_work(b["project"], b["from"], b["into"], bool(b.get("dry"))))
             if p == "/api/restart":
