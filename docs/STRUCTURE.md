@@ -130,7 +130,7 @@ your edits on the Mac (picks, paper, RQs)
 
 - **Unread replies:** every agent reply is unread until you open that chat; a reply in a chat you're looking at
   (page visible, chat on screen) is never flagged. Dots also show on the Works / Results / Ideas tab that holds it. You see a banner (top right), a count
-  in the tab title, blue dots, and optionally a browser notification.
+  in the tab title, yellow dots, and optionally a browser notification.
 - **Job requests:** a red banner, plus the icon next to Refresh on Compute. Approve or Reject there. Your decision
   goes to the compute chat as your own message.
 - **Logins:** red dots and the sidebar "Log in" button when a cluster or the Babel session needs you.

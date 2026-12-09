@@ -45,8 +45,8 @@ header h1{margin:0;font-size:20px;font-weight:600}
 .newdlg label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500}
 .newdlg input,.newdlg select,.newdlg textarea{border:1px solid #D5D9DE;border-radius:7px;padding:7px 9px;font:inherit;font-weight:400}
 #alerts{position:fixed;top:12px;right:16px;z-index:50;display:flex;flex-direction:column;gap:6px;max-width:440px}
-.alert1{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #BFD0FB;border-left:4px solid #3B82F6;border-radius:8px;padding:8px 10px;box-shadow:0 6px 18px rgba(20,23,28,.14);font-size:13px}
-.newdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3B82F6;margin-left:6px;vertical-align:middle}
+.alert1{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #FDE68A;border-left:4px solid #EAB308;border-radius:8px;padding:8px 10px;box-shadow:0 6px 18px rgba(20,23,28,.14);font-size:13px}
+.newdot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#FACC15;box-shadow:0 0 0 1.5px #A16207;margin-left:6px;vertical-align:middle}
 .badge{font-size:11px;font-weight:600;border-radius:10px;padding:2px 8px;white-space:nowrap}
 .b-done{background:#DCFCE7;color:#166534}.b-running{background:#DBEAFE;color:#1E40AF}.b-planned{background:#E0E7FF;color:#1E3A8A}.b-needs{background:#FEF3C7;color:#92400E}.b-obsolete{background:#ECEEF1;color:#5B6470}
 
@@ -150,7 +150,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .setup{margin:2px 0;padding-left:18px;font-size:13px}.setup li{margin:1px 0}.setup.common{color:#6B7280;font-size:12px}
 .answer{margin:2px 0;padding-left:18px}.answer li{margin:2px 0}.keyres{margin:6px 0 10px}
 details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}details.round>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#4B5563}
-.sdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:5px;vertical-align:1px;cursor:help}
+.sdot{display:inline-block;width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 1.5px #A16207;margin-left:5px;vertical-align:1px;cursor:help}
 .apprbtn{position:relative;color:#8A919B}.apprbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.apprbtn.hot{color:#E5484D;border-color:#F3B4B6}
 .apprn{position:absolute;top:-6px;right:-6px;background:#E5484D;color:#fff;font-size:10px;font-weight:700;border-radius:9px;min-width:16px;height:16px;line-height:16px;text-align:center;padding:0 4px}
 .apprcard{border:1px solid var(--line);border-left:3px solid #E5484D;border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:13px}
@@ -577,7 +577,7 @@ function renderWorks() {
     ${settled.length ? `<details ${settled.some((r) => r.id === S.openRq) ? 'open' : ''}><summary class="sec" style="cursor:pointer">Settled (${settled.length}) <span class="hint">concluded or dropped RQs, done Ops (both are on Results)</span></summary>${settled.map(box).join('')}</details>` : ''}`);
 }
 const SIGNALS = [
-  [(w) => (S.unread || {})['work:' + S.proj + ':' + w.id], '#3B82F6', 'New reply'],
+  [(w) => (S.unread || {})['work:' + S.proj + ':' + w.id], '#FACC15', 'New reply'],
 ];
 function workDots(w) { return SIGNALS.filter(([f]) => f(w)).map(([, c, l]) => `<span class="sdot" style="background:${c}" title="${l}"></span>`).join(''); }
 function worksList(ws) {
