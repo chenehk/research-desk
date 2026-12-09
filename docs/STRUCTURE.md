@@ -57,6 +57,10 @@ Page tabs:
 - **Results**: concluded RQs and done Ops only.
 - **Ideas**, **Paper**, **Log**.
 
+Chat header (one line): `[current chat] [show card] [all chats •]`
+- **show card** opens that RQ/Op or work card on the left. **all chats** unfolds the rows of open chats
+  (orchestrator · one row per RQ/Op with its workers).
+
 ### Project repo (`<github-user>/rd-<p>`)
 
 ```
@@ -132,8 +136,8 @@ your edits on the Mac (picks, paper, RQs)
 ## Alerts
 
 - **Unread replies:** every agent reply is unread until you open that chat; a reply in a chat you're looking at
-  (page visible, chat on screen) is never flagged. Dots also show on the Works / Results / Ideas tab that holds it. You see a banner (top right), a count
-  in the tab title, yellow dots, and optionally a browser notification.
+  (page visible, chat on screen) is never flagged. Shown as a small orange dot (also on the Works / Results / Ideas
+  tab that holds it) and a count in the browser tab title. No banner.
 - **Job requests:** a red banner, plus the icon next to Refresh on Compute. Approve or Reject there. Your decision
   goes to the compute chat as your own message.
 - **Logins:** red dots and the sidebar "Log in" button when a cluster or the Babel session needs you.

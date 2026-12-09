@@ -46,7 +46,7 @@ header h1{margin:0;font-size:20px;font-weight:600}
 .newdlg input,.newdlg select,.newdlg textarea{border:1px solid #D5D9DE;border-radius:7px;padding:7px 9px;font:inherit;font-weight:400}
 #alerts{position:fixed;top:12px;right:16px;z-index:50;display:flex;flex-direction:column;gap:6px;max-width:440px}
 .alert1{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #FDE68A;border-left:4px solid #EAB308;border-radius:8px;padding:8px 10px;box-shadow:0 6px 18px rgba(20,23,28,.14);font-size:13px}
-.newdot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#FACC15;box-shadow:0 0 0 1.5px #A16207;margin-left:6px;vertical-align:middle}
+.newdot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#F59E0B;margin-left:5px;vertical-align:middle}.cardbtn{font-size:11px;padding:2px 6px;flex:none;white-space:nowrap}
 .badge{font-size:11px;font-weight:600;border-radius:10px;padding:2px 8px;white-space:nowrap}
 .b-done{background:#DCFCE7;color:#166534}.b-running{background:#DBEAFE;color:#1E40AF}.b-planned{background:#E0E7FF;color:#1E3A8A}.b-needs{background:#FEF3C7;color:#92400E}.b-obsolete{background:#ECEEF1;color:#5B6470}
 
@@ -150,7 +150,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .setup{margin:2px 0;padding-left:18px;font-size:13px}.setup li{margin:1px 0}.setup.common{color:#6B7280;font-size:12px}
 .answer{margin:2px 0;padding-left:18px}.answer li{margin:2px 0}.keyres{margin:6px 0 10px}
 details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}details.round>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#4B5563}
-.sdot{display:inline-block;width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 1.5px #A16207;margin-left:5px;vertical-align:1px;cursor:help}
+.sdot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:4px;vertical-align:2px;cursor:help}
 .apprbtn{position:relative;color:#8A919B}.apprbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.apprbtn.hot{color:#E5484D;border-color:#F3B4B6}
 .apprn{position:absolute;top:-6px;right:-6px;background:#E5484D;color:#fff;font-size:10px;font-weight:700;border-radius:9px;min-width:16px;height:16px;line-height:16px;text-align:center;padding:0 4px}
 .apprcard{border:1px solid var(--line);border-left:3px solid #E5484D;border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:13px}
@@ -360,9 +360,9 @@ function renderAlerts() {
   document.title = (ks.length ? `(${ks.length}) ` : '') + (needsLogin().length ? '● Log in needed · ' : '') + 'Research Desk';
   let el = $('#alerts'); if (!el) { document.body.insertAdjacentHTML('beforeend', '<div id="alerts"></div>'); el = $('#alerts'); }
   const np = (S.approvals || []).filter((r) => r.status === 'pending').length;
-  el.innerHTML = (np ? `<div class="alert1" style="border-left-color:#E5484D"><span class="newdot" style="margin:0;background:#E5484D"></span><span style="flex:1"><b>${np} job request${np > 1 ? 's' : ''}</b> need${np > 1 ? '' : 's'} your OK</span><button class="btn go" onclick="openApprovals()">Review</button></div>` : '') + ks.map((k) => `<div class="alert1"><span class="newdot" style="margin:0"></span><span style="flex:1;min-width:0"><b>${esc(unreadLabel(k))}</b> has a new reply <span class="hint">${esc((S.unread[k] || '').slice(11, 16))}</span></span>
+  el.innerHTML = (np ? `<div class="alert1" style="border-left-color:#E5484D"><span class="newdot" style="margin:0;background:#E5484D"></span><span style="flex:1"><b>${np} job request${np > 1 ? 's' : ''}</b> need${np > 1 ? '' : 's'} your OK</span><button class="btn go" onclick="openApprovals()">Review</button></div>` : '') + [].map((k) => `<div class="alert1"><span class="newdot" style="margin:0"></span><span style="flex:1;min-width:0"><b>${esc(unreadLabel(k))}</b> has a new reply <span class="hint">${esc((S.unread[k] || '').slice(11, 16))}</span></span>
     <button class="btn go" onclick="openUnread('${k}')">Open</button><button class="ghost" aria-label="Dismiss" title="Hide this banner (the dot stays until you open the chat)" onclick="(S.dismissed=S.dismissed||{})['${k}']=1;renderAlerts()">×</button></div>`).join('')
-    + (ks.length && 'Notification' in window && Notification.permission === 'default' ? `<div class="alert1 hint" style="background:#F7F8FA"><span style="flex:1">Also get a desktop notification for these?</span><button class="btn" onclick="Notification.requestPermission().then(renderAlerts)">Turn on</button></div>` : '');
+    + (false && 'Notification' in window && Notification.permission === 'default' ? `<div class="alert1 hint" style="background:#F7F8FA"><span style="flex:1">Also get a desktop notification for these?</span><button class="btn" onclick="Notification.requestPermission().then(renderAlerts)">Turn on</button></div>` : '');
 }
 async function loadClusters() { const [r, u] = await Promise.all([api('/api/clusters'), api('/api/unread')]);
   await loadUnread(u || {});
@@ -586,7 +586,7 @@ function renderWorks() {
     ${settled.length ? `<details ${settled.some((r) => r.id === S.openRq) ? 'open' : ''}><summary class="sec" style="cursor:pointer">Settled (${settled.length}) <span class="hint">concluded or dropped RQs, done Ops (both are on Results)</span></summary>${settled.map(box).join('')}</details>` : ''}`);
 }
 const SIGNALS = [
-  [(w) => (S.unread || {})['work:' + S.proj + ':' + w.id], '#FACC15', 'New reply'],
+  [(w) => (S.unread || {})['work:' + S.proj + ':' + w.id], '#F59E0B', 'New reply'],
 ];
 function workDots(w) { return SIGNALS.filter(([f]) => f(w)).map(([, c, l]) => `<span class="sdot" style="background:${c}" title="${l}"></span>`).join(''); }
 function worksList(ws) {
@@ -801,11 +801,28 @@ function chatPills(key) {
     const head = r ? pill(rk, r.type === 'op' ? 'lv-op' : 'lv-rq', itemName(r)) : '<span class="tablab">other</span>';
     return `<div class="tabrow">${head}${workers.map((k) => { const w = (S.P.works || []).find((x) => x.id === k.split(':')[2]); return pill(k, 'lv-work', w ? workName(w) : k.split(':')[2]); }).join('')}</div>`;
   });
-  return `<div class="tabrows"><div class="tabrow">${pill('orch:' + S.proj, 'lv-orch', 'Orchestrator', false)}</div>${rows.join('')}</div>`;
+  const lv = key.startsWith('orch:') ? 'lv-orch' : key.startsWith('work:') ? 'lv-work' : (itemById(key.split(':')[2]) || {}).type === 'op' ? 'lv-op' : 'lv-rq';
+  const others = keys.filter((k) => k !== key && (S.unread || {})[k]).length;
+  const cur = `<div class="tabrow">${pill(key, lv, chatLabel(key), false)}${key.startsWith('orch:') ? '' : `<button class="ghost cardbtn" title="Show its card on the left" onclick="showCard('${key}')">show card</button>`}<button class="ghost cardbtn" title="${S.tabsOpen ? 'Hide' : 'Show'} all open chats" onclick="S.tabsOpen=!S.tabsOpen;rerenderChats()">${S.tabsOpen ? 'hide chats' : 'all chats'}${others ? NEW : ''}</button></div>`;
+  if (!S.tabsOpen) return `<div class="tabrows">${cur}</div>`;
+  return `<div class="tabrows">${cur}<div class="tabsall"><div class="tabrow">${pill('orch:' + S.proj, 'lv-orch', 'Orchestrator', false)}</div>${rows.join('')}</div></div>`;
+}
+function chatLabel(k) {
+  const p = k.split(':');
+  if (p[0] === 'orch') return 'Orchestrator';
+  if (p[0] === 'rq') return itemName(itemById(p[2])) || p[2];
+  const w = (S.P.works || []).find((x) => x.id === p[2]); return w ? workName(w) : p[2];
+}
+function showCard(k) {
+  // Open the card of the chat's RQ/Op or work in the left pane and scroll to it.
+  const p = k.split(':');
+  if (p[0] === 'rq') { const r = itemById(p[2]); S.openRq = p[2]; S.open = null; S.tab = 'works'; }
+  if (p[0] === 'work') { S.open = p[2]; S.openRq = null; S.tab = 'works'; }
+  render(); setTimeout(() => { const el = (p[0] === 'work' ? (document.querySelector('#wb') || {}).parentNode || document.querySelector('.wlink.on') : document.querySelector('.plaingrp.open')); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 120);
 }
 function chatTitle(key) {
   if (key.startsWith('orch:')) return 'Orchestrator';
-  if (key.startsWith('work:')) return key.split(':')[2] + ' worker';
+  if (key.startsWith('work:')) return chatLabel(key) + ' worker';
   if (key.startsWith('rq:')) { const id = key.split(':')[2], r = itemById(id); return (r ? itemName(r) : id) + ' chat'; }
   return key === 'compute' ? 'Compute agent' : 'Builder agent';
 }
@@ -821,8 +838,8 @@ function renderChat(el, key, withPills) {
   const foc = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
   el.dataset.key = key;
   const tools = `<div class="ctools"><button title="Smaller text" aria-label="Smaller text" onclick="chatSize(-1)">A−</button><button title="Larger text" aria-label="Larger text" onclick="chatSize(1)">A+</button>${S.focus === key ? `<button title="Exit focus (Esc)" aria-label="Exit focus" onclick="focusChat(null)"><svg viewBox="0 0 16 16"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg></button>` : `<button title="Focus: read this chat full screen" aria-label="Focus chat" onclick="focusChat('${key}')"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>`}</div>`;
-  el.innerHTML = `<div class="chathead"><div class="top">${withPills ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
-      <div class="hint">${spec.where ? `runs ${spec.where === 'local' ? 'on this Mac' : 'on ' + esc(spec.where)} in <span class="mono">${esc(spec.cwd || '')}</span>` : ''}${c.busy ? ' · <b>working…</b>' : ''}</div></div>
+  el.innerHTML = `<div class="chathead" title="${spec.where ? 'runs ' + (spec.where === 'local' ? 'on this Mac' : 'on ' + esc(spec.where)) + ' in ' + esc(spec.cwd || '') : ''}"><div class="top">${withPills ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
+      ${c.busy ? '<div class="hint"><b>working…</b></div>' : ''}</div>
     <div class="msgs">${c.messages.map(msgHTML).join('')}${c.partial && c.partial.text ? `<div class="ag" style="opacity:.75"><div class="chatmd">${md(c.partial.text, null, true)}</div></div>` : ''}${!c.messages.length ? `<div class="hint">No messages yet.</div>` : ''}</div>
     <div class="composer"><div class="grip" title="Drag up or down to resize the message box" onmousedown="startGrip(event)"></div>${att.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#FFF7D6;border:1px solid #F2D675;border-radius:6px;padding:5px 8px"><span class="mono" style="font-size:11px">${esc(a.label)}</span><button aria-label="Remove attachment" onclick="S.attach['${key}'].splice(${i},1);rerenderChats()" style="border:0;background:transparent">×</button></div>`).join('')}
       <div class="row"><textarea aria-label="Message" placeholder="Message ${esc(chatTitle(key))}…  (Enter sends, Shift+Enter new line)" oninput="S.drafts['${key}']=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat('${key}')}">${esc(S.drafts[key] || '')}</textarea><button class="send" onclick="sendChat('${key}')">Send</button></div></div>`;
