@@ -721,7 +721,8 @@ def result_item(proj, wid, key):
 def refresh_work(proj, wid):
     """Pull a work's small files back from the cluster folder its agent works in (report, results, figures)."""
     w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
-    src = (w.get("imported_from") or "")
+    a = w.get("agent") or {}
+    src = f"{a['where']}:{a['folder']}" if a.get("folder") and a.get("where") else (w.get("imported_from") or "")
     if ":" not in src:
         return False
     host, path = src.split(":", 1)
@@ -956,8 +957,10 @@ def agent_spec(key):
         if w.get("status") == "merged":
             raise ValueError(f"{wid} was merged into {w.get('merged_into')}: talk to that work's worker instead")
         a = w.get("agent") or {}
-        return {"where": a.get("where", "local"), "cwd": a.get("cwd") or os.path.join(PROJECTS, proj, "works", wid),
-                "role": "worker", "prompt": role_prompt("worker", project=proj, work=wid, title=w.get("title", ""),
+        cwd = a.get("cwd") or os.path.join(PROJECTS, proj, "works", wid)
+        folder = a.get("folder") or cwd  # the work's folder, when the session runs elsewhere (e.g. a code worktree)
+        return {"where": a.get("where", "local"), "cwd": cwd, "folder": folder,
+                "role": "worker", "prompt": role_prompt("worker", project=proj, work=wid, title=w.get("title", ""), folder=folder,
                                                         short=w.get("short") or w.get("title", ""),
                                                         belongs=_belongs(proj, wid), app=APP,
                                                         local_copy=os.path.join(PROJECTS, proj, "works", wid)),
@@ -1059,7 +1062,7 @@ def deliver_outbox(key, spec, depth=0):
     After the turn the app reads (and removes) the file and delivers them; replies start a new worker turn."""
     _, proj, wid = key.split(":")
     host = (clusters_cfg().get(spec["where"]) or {}).get("host", spec["where"])
-    f = shlex.quote(spec["cwd"].rstrip("/") + "/outbox.jsonl")
+    f = shlex.quote((spec.get("folder") or spec["cwd"]).rstrip("/") + "/outbox.jsonl")
     rc, out, err = ssh(host, f"[ -s {f} ] && cat {f} && rm -f {f}", timeout=30)
     for line in out.splitlines():
         try:
@@ -1331,7 +1334,7 @@ def work_in_clone(proj, w):
     """True when the work's worker runs in the cluster's project clone (the cluster owns works/<id>/)."""
     a = w.get("agent") or {}
     clone = clone_path(proj, a.get("where", ""))
-    return bool(clone) and (a.get("cwd") or "").rstrip("/") == f"{clone}/works/{w['id']}"
+    return bool(clone) and (a.get("folder") or a.get("cwd") or "").rstrip("/") == f"{clone}/works/{w['id']}"
 
 
 def _g(path, *args, timeout=60):
@@ -1403,7 +1406,7 @@ def sync_after_work(proj, wid, why):
     w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
     if work_in_clone(proj, w):
         cluster_sync(proj, w["agent"]["where"], f"{wid}: {why}")
-    elif ":" in (w.get("imported_from") or ""):
+    elif ":" in (w.get("imported_from") or "") or (w.get("agent") or {}).get("folder"):
         refresh_work(proj, wid)
     return mac_sync(proj)
 
@@ -1426,7 +1429,7 @@ def move_work(proj, wid, go=False):
     d = os.path.join(PROJECTS, proj, "works", wid)
     w = rjson(os.path.join(d, "work.json"), {})
     a = w.get("agent") or {}
-    cid, old = a.get("where", ""), (a.get("cwd") or "").rstrip("/")
+    cid, old = a.get("where", ""), (a.get("folder") or a.get("cwd") or "").rstrip("/")
     clone = clone_path(proj, cid)
     host = (clusters_cfg().get(cid) or {}).get("host")
     res = {"work": wid, "from": old, "to": f"{clone}/works/{wid}" if clone else None, "hold": []}

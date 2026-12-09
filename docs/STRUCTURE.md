@@ -73,6 +73,8 @@ Chat header (one line): `[current chat] [show card] [all chats •]`
     ├── work.json     status, short, jobs, agent, code: [{role runs|reads,
     │                 repo (project | a code line), path, branch, commit}]
     │                 kind "pr" → + pr {url, state, base}; card shows code open
+    │                 agent {where, cwd, folder?}: folder = the work's folder when
+    │                 the session runs elsewhere (a code worktree); default cwd
     ├── report.md     rounds: ## Round N (0 = imported)
     ├── results.json  tables, metrics, summary
     │                 {answer, setup, key} or artifact
