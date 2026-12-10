@@ -478,7 +478,7 @@ function renderSide() {
       ${S.projects.map((p) => `<button class="railbtn proj1 ${S.page === 'project' && p.name === S.proj ? 'on' : ''}" title="${esc(p.title)}" aria-label="${esc(p.title)}" onclick="pickProject('${p.name}')"><span class="ini">${esc(projLabel(p))}</span>${unreadFor('orch:' + p.name) || unreadFor('work:' + p.name) || unreadFor('rq:' + p.name) ? NEW : ''}</button>`).join('')}
       <div style="height:10px"></div>
       <button class="railbtn ${S.page === 'compute' ? 'on' : ''}" title="Compute${need.length ? ': log in needed (' + need.map((i) => S.cfg[i].name).join(', ') + ')' : ''}" aria-label="Compute" onclick="go('compute')"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4" rx="1"/><rect x="2.5" y="9.5" width="11" height="4" rx="1"/><path d="M5 4.5h.01M5 11.5h.01"/></svg>${red}${unreadFor('compute') ? NEW : ''}</button>
-      <button class="railbtn ${S.page === 'builder' ? 'on' : ''}" title="Builder" aria-label="Builder" onclick="go('builder')"><svg viewBox="0 0 16 16"><path d="M10.5 2.5a3 3 0 0 0-3.4 4L2.5 11.1l2.4 2.4 4.6-4.6a3 3 0 0 0 4-3.4l-1.8 1.8-1.9-.5-.5-1.9z"/></svg></button>
+      <button class="railbtn ${S.page === 'builder' ? 'on' : ''}" title="Builder" aria-label="Builder" onclick="go('builder')"><svg viewBox="0 0 16 16"><path d="M10.5 2.5a3 3 0 0 0-3.4 4L2.5 11.1l2.4 2.4 4.6-4.6a3 3 0 0 0 4-3.4l-1.8 1.8-1.9-.5-.5-1.9z"/></svg>${unreadFor('builder') ? NEW : ''}</button>
     </div>
     <div class="full" style="display:flex;flex-direction:column;gap:4px"><div class="lab" style="padding:0 6px 4px;display:flex;justify-content:space-between;align-items:center">Projects<button class="addbtn" title="New project" aria-label="New project" onclick="newDialog('project')">+</button></div>
       ${S.projects.map((p) => `<button class="proj ${S.page === 'project' && p.name === S.proj ? 'on' : ''}" onclick="pickProject('${p.name}')"><span style="min-width:0" title="${esc(p.title)}">${esc(projLabel(p))}${unreadFor('orch:' + p.name) || unreadFor('work:' + p.name) || unreadFor('rq:' + p.name) ? NEW : ''}<small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.title)}</small></span></button>`).join('')}</div>
@@ -489,7 +489,7 @@ function renderSide() {
     <div class="full" style="display:flex;flex-direction:column;gap:6px"><div class="lab" style="padding:0 6px 2px">Agents</div>
       <button class="proj ${S.page === 'compute' ? 'on' : ''}" onclick="go('compute')" style="position:relative"><span>Compute ${red}${unreadFor('compute') ? NEW : ''}<small>clusters, logins, queues, sbatch scripts</small><span style="display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px">${dots}</span></span></button>
       ${need.length ? `<button class="sidebtn" style="border-color:#E5484D" onclick="loginAll()"><span>${IC.key.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:1.6"')} Log in: ${need.map((i) => esc(S.cfg[i].name)).join(', ')}<small>opens Terminal for password + Duo</small></span></button>` : ''}
-      <button class="proj ${S.page === 'builder' ? 'on' : ''}" onclick="go('builder')"><span>Builder<small>this app: structure, repos, sync</small></span></button>
+      <button class="proj ${S.page === 'builder' ? 'on' : ''}" onclick="go('builder')"><span>Builder${unreadFor('builder') ? NEW : ''}<small>this app: structure, repos, sync</small></span></button>
     </div>`;
   if (S.page === 'compute' && $('#mech')) { const m = $('#mech'), top = m.scrollTop; renderComputeMech(); m.scrollTop = top; }
 }
@@ -554,7 +554,7 @@ function opCard(r, mode) {
 function plainBox(r, kind, sub, body, ws) {
   S._boxId = r.id;
   const open = S.openRq === r.id;
-  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="openRq('${r.id}')" role="button" aria-expanded="${open}">${esc(itemName(r))}${(S.unread || {})[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => (S.unread || {})[`work:${S.proj}:${w}`]) ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
+  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="clickOne(() => openRq('${r.id}'))" ondblclick="clickTwo(() => chatRq('${r.id}'))" role="button" aria-expanded="${open}">${esc(itemName(r))}${(S.unread || {})[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => (S.unread || {})[`work:${S.proj}:${w}`]) ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
 }
 function rqsOf(st) { return (S.P.rqs || []).filter((r) => r.status === st); }
 function rqOfWork(id) { return (S.P.rqs || []).find((r) => (r.works || []).includes(id)); }
@@ -594,7 +594,7 @@ function renderWorks() {
   const settled = all.filter((r) => (r.type === 'op' ? r.status === 'done' : ['concluded', 'dropped'].includes(r.status)));
   const loose = S.P.works.filter((w) => !rqOfWork(w.id) && w.status !== 'merged');
   const box = (r) => (r.type === 'op' ? opCard(r, 'works') : rqCard(r, 'works'));
-  splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Works</h2><span class="hint">click to open · pick who to talk to above the chat</span></div>
+  splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Works</h2><span class="hint">click: card · double-click: its chat</span></div>
     ${rqsLive.length ? `<div class="sec">Research questions</div>${rqsLive.map(box).join('')}` : ''}
     ${opsLive.length ? `<div class="sec">Ops <span class="hint">artifacts RQ works consume</span></div>${opsLive.map(box).join('')}` : ''}
     ${loose.length ? `<details ${S.open && loose.some((w) => w.id === S.open) ? 'open' : ''}><summary class="sec" style="cursor:pointer">Not in an RQ or Op (${loose.length}) <span class="hint">attach each from its card</span></summary>${worksList(loose)}</details>` : ''}
@@ -609,7 +609,7 @@ function worksList(ws) {
   // Each name opens the work card (shown below).
   const live = (w) => (w.jobs || []).some(JOB_LIVE);
   const run = ws.filter((w) => !WORK_DONE(w) && live(w)), open = ws.filter((w) => !WORK_DONE(w) && !live(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
-  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>${workDots(w)}`;
+  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="clickOne(() => openWork('${w.id}'));return false" ondblclick="clickTwo(() => chatWork('${w.id}'));return false">${esc(workName(w))}</a>${workDots(w)}`;
   const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${{ run: '●', open: '◐', done: '✓' }[cls]} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
   const pid = S._boxId; S._boxId = null; const wi = rqsOf('idea').filter((r) => r.parent && r.parent === pid);
   return line('Running', 'run', run) + line('Open', 'open', open) + line('Done', 'done', done)
@@ -650,6 +650,11 @@ function workCard(w) {
     <span class="hint">${open ? '▴' : '▾'}</span></button>
     ${open ? '<div class="body" id="wb">Loading…</div>' : ''}</div>`;
 }
+// Works page: one click opens/closes the card, a double click opens that work's (or RQ/Op's) chat with its card open.
+function clickOne(f) { clearTimeout(S._clk); S._clk = setTimeout(f, 230); }
+function clickTwo(f) { clearTimeout(S._clk); window.getSelection && window.getSelection().removeAllRanges(); f(); }
+function chatWork(id) { S.open = id; S.openRq = null; setChat(`work:${S.proj}:${id}`); }
+function chatRq(id) { S.openRq = id; S.open = null; setChat(`rq:${S.proj}:${id}`); }
 function openWork(id) {
   // Opening a card no longer switches the chat: the chat icons do (so you can talk to the orchestrator while reading a result).
   S.open = S.open === id ? null : id;
