@@ -245,6 +245,7 @@ def poll_cluster(cid, c):
             jobs.append({"id": p[0], "name": p[1], "partition": p[2], "state": p[3], "elapsed": p[4],
                          "limit": p[5], "gres": p[6], "reason": p[7], "start": p[8]})
     st["jobs"] = jobs
+    st["arrays"] = _array_progress(host, jobs)
     if cid in GPUQ:
         rc, out, err = ssh(host, GPUQ[cid], timeout=30)
         try:
@@ -252,6 +253,59 @@ def poll_cluster(cid, c):
         except (ValueError, IndexError):
             st["gpuq"] = {"error": (err or out).strip()[:200] or f"gpuq json failed ({rc})"}
     return st
+
+
+def _array_count(jid):
+    """'25150314_7' -> 1; '25150314_[0-91%8]' or '[3,5-9]' -> the number of tasks named."""
+    m = re.search(r"_\[([^\]]+)\]", jid)
+    if not m:
+        return 1
+    n = 0
+    for part in m.group(1).split("%")[0].split(","):
+        a, _, b = part.partition("-")
+        n += (int(b) - int(a) + 1) if b.isdigit() and a.isdigit() else 1
+    return n
+
+
+def _array_progress(host, jobs):
+    """For each array job in the queue: total tasks and how many ended, by state (one sacct per array)."""
+    bases = sorted({j["id"].split("_")[0] for j in jobs if "_" in j["id"]})
+    res = {}
+    for b in bases[:20]:
+        rc, out, _ = ssh(host, f"sacct -j {b} -X -n -P -o JobID,State", timeout=30)
+        if rc != 0:
+            continue
+        total, ended = 0, {}
+        for line in out.strip().splitlines():
+            jid, _, state = line.partition("|")
+            n = _array_count(jid)
+            total += n
+            s = state.split()[0] if state else ""
+            if s and s not in ALIVE:
+                ended[s] = ended.get(s, 0) + n
+        res[b] = {"total": total, "ended": ended}
+    return res
+
+
+def jobs_view():
+    """Compute page Jobs card: registered jobs (with the work's short name) and jobs that ended in the last 24 h."""
+    short = {}
+    for p in list_projects():
+        for w in load_works(p["name"]):
+            short[(p["name"], w["id"])] = w.get("short") or w.get("title") or w["id"]
+    reg = [{**j, "short": short.get((j.get("project"), j.get("work")), "")} for j in jobs_load()]
+    since = datetime.fromtimestamp(time.time() - 86400).isoformat(timespec="seconds")
+    ended = []
+    if os.path.exists(EVENTS):
+        for line in open(EVENTS).readlines()[-2000:]:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("t", "") >= since and e.get("job"):
+                ended.append({"t": e["t"], "cluster": e.get("cluster"), "id": str(e["job"]), "name": e.get("name", ""),
+                              "sacct": e.get("sacct", ""), "short": short.get((e.get("project"), e.get("work")), "")})
+    return {"registered": reg, "ended": ended}
 
 
 def poll_all():

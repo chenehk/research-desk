@@ -126,6 +126,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #D5D9DE;background:#fff;color:#2A3038;border-radius:7px;padding:5px 10px;font-size:12.5px;cursor:pointer;text-decoration:none}
 .btn:hover{background:#F4F5F7}.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .btn.go{background:#E5484D;border-color:#E5484D;color:#fff}.btn.go:hover{background:#D63B40}.btn.on{color:#9A5B00;border-color:#F2C46D;background:#FFF8E6}
+.jobsbox{max-height:55vh;overflow:auto}.jbad{color:#DC2626;font-weight:600}.jdim td{opacity:.6}.jtag{font-size:10.5px;border-radius:4px;padding:0 4px;margin-left:4px;background:#EEF0F3;color:#5B6470}.jtag.session{background:#EEF2FE;color:#2F4FB5}
 .cpanel{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.cpanel.alert{border-color:#F3B4B6;box-shadow:inset 3px 0 0 #E5484D}
 .cphead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
 .bar.light{background:#ECEEF1}.envs{margin:4px 0 8px;padding-left:18px}
@@ -1039,6 +1040,51 @@ function gpuqHTML(q, sq) {
 }
 S.cOpen = JSON.parse(localStorage.getItem('cOpen') || '{}');
 function toggleCluster(id) { S.cOpen[id] = !S.cOpen[id]; localStorage.setItem('cOpen', JSON.stringify(S.cOpen)); const m = $('#mech'), top = m.scrollTop; renderComputeMech(); m.scrollTop = top; }
+const JOB_BAD = /^(FAILED|TIMEOUT|OUT_OF_MEMORY|OOM|NODE_FAIL|BOOT_FAIL|DEADLINE)/;
+function jobsCardHTML() {
+  // All of the user's jobs across clusters (polled squeue), arrays grouped under the base id, plus the last 24 h
+  // of ended jobs (sacct, from the app's events). Work = short name when registered with tools/job.py.
+  if (!S.jv || Date.now() - (S.jvT || 0) > 60000) { S.jvT = Date.now(); api('/api/jobs_view').then((v) => { S.jv = v; if (S.page === 'compute' && $('#mech')) { const m = $('#mech'), top = m.scrollTop; renderComputeMech(); m.scrollTop = top; } }).catch(() => {}); }
+  const jv = S.jv || { registered: [], ended: [] };
+  const work = (cid, base) => { const r = jv.registered.find((j) => j.cluster === cid && j.id === base); return r && r.short ? r.short : ''; };
+  const tag = (n) => isGpuqJob(n) || /^gpuq-/.test(n || '') ? 'hold' : n === 'desk-gateway' ? 'session' : '';
+  const live = [];
+  Object.entries(S.cfg).forEach(([cid, c]) => {
+    const st = S.clusters[cid] || {}; if (c.disabled) return;
+    const groups = {};
+    (st.jobs || []).forEach((j) => { const b = j.id.split('_')[0]; (groups[b] = groups[b] || []).push(j); });
+    Object.entries(groups).forEach(([b, ts]) => {
+      const run = ts.filter((j) => j.state === 'RUNNING'), pend = ts.filter((j) => j.state !== 'RUNNING');
+      const held = !run.length && pend.some((j) => /Held/i.test(j.reason || ''));
+      const lead = run[0] || pend[0], arr = (st.arrays || {})[b], isArr = ts.some((j) => j.id.includes('_'));
+      const done = arr ? Object.values(arr.ended || {}).reduce((a, n) => a + n, 0) : 0;
+      const bad = arr ? Object.entries(arr.ended || {}).filter(([s]) => JOB_BAD.test(s)).reduce((a, [, n]) => a + n, 0) : 0;
+      live.push({ cid, id: b, idTxt: b + (isArr && arr ? ` [${done}/${arr.total} done${bad ? `, <span class="jbad">${bad} failed</span>` : ''}]` : isArr ? ` [${run.length} running]` : ''),
+        name: lead.name, work: work(cid, b), state: run.length ? 'running' : held ? 'held' : 'pending', reason: run.length ? '' : lead.reason,
+        gres: lead.gres && lead.gres !== '(null)' && lead.gres !== 'N/A' ? lead.gres : '', time: `${lead.elapsed} / ${lead.limit}`,
+        where: run.length ? (run.length > 1 ? `${run.length} tasks · ` : '') + lead.reason : (lead.start && lead.start !== 'N/A' ? 'start ~' + lead.start.slice(5, 16).replace('T', ' ') : ''),
+        tag: tag(lead.name), stale: st.state === 'stale' });
+    });
+  });
+  const inq = new Set(live.map((j) => j.cid + ':' + j.id)), seen = new Set();
+  const ended = [...(jv.ended || [])].reverse().filter((e) => { const k = e.cluster + ':' + e.id; if (inq.has(k) || seen.has(k)) return false; seen.add(k); return true; });
+  const order = { running: 0, pending: 1, held: 2 };
+  live.sort((a, b) => order[a.state] - order[b.state] || (a.tag ? 1 : 0) - (b.tag ? 1 : 0) || a.cid.localeCompare(b.cid));
+  const n = (s) => live.filter((j) => j.state === s).length, nbad = ended.filter((e) => JOB_BAD.test(e.sacct || '')).length;
+  const open = !!(S.cOpen || {}).jobs;
+  const sum = [`${n('running')} running`, `${n('pending')} pending`, n('held') ? `${n('held')} held` : '', ended.length ? `${ended.length} ended (24 h)` : ''].filter(Boolean).join(' · ')
+    + (nbad ? ` · <span class="jbad">${nbad} failed</span>` : '');
+  const tagHTML = (t) => t ? ` <span class="jtag ${t}">${t}</span>` : '';
+  const row = (j) => `<tr class="${j.stale ? 'jdim' : ''}"><td>${esc(j.cid)}</td><td class="mono">${j.idTxt}</td><td class="mono wrap">${esc(j.name)}${tagHTML(j.tag)}</td><td>${j.work ? esc(j.work) : '<span class="hint">—</span>'}</td>
+    <td><b>${j.state}</b>${j.reason ? ` <span class="hint">${esc(j.reason)}</span>` : ''}</td><td class="mono">${esc(j.gres)}</td><td class="mono">${esc(j.time)}</td><td class="mono wrap">${esc(j.where)}</td></tr>`;
+  const erow = (e) => { const s = (e.sacct || '').split(/[ |]/)[0]; return `<tr class="jdim"><td>${esc(e.cluster || '')}</td><td class="mono">${esc(e.id)}</td><td class="mono wrap">${esc((e.name || '').slice(0, 60))}${tagHTML(tag(e.name))}</td><td>${e.short ? esc(e.short) : '<span class="hint">—</span>'}</td>
+    <td><b class="${JOB_BAD.test(s) ? 'jbad' : ''}">${esc(s.toLowerCase() || 'ended')}</b> <span class="hint">${esc((e.sacct || '').replace(/^\S+\s*/, ''))}</span></td><td></td><td class="mono">${esc(e.t.slice(11, 16))}</td><td></td></tr>`; };
+  return `<article class="card cpanel">
+    <div class="cpsum" onclick="toggleCluster('jobs')" role="button" aria-expanded="${open}"><div class="cphead"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="caret">${open ? '▾' : '▸'}</span><b style="font-size:15px">Jobs</b><span class="hint">all clusters</span></div></div>
+      <div class="cpcounts"><span>${sum}</span></div></div>
+    ${open ? `<div class="tblbox jobsbox"><table class="tbl jobs"><tr><th>cluster</th><th>job</th><th>name</th><th>work</th><th>state</th><th>GPUs</th><th>elapsed / limit</th><th>node · start</th></tr>
+      ${live.map(row).join('')}${ended.length ? `<tr><td colspan="8" class="kv" style="padding-top:8px">Ended in the last 24 h</td></tr>${ended.map(erow).join('')}` : ''}</table></div>` : ''}</article>`;
+}
 function renderComputeMech() {
   const el = $('#mech'); if (!el) return;
   const panels = Object.entries(S.cfg).map(([id, c]) => {
@@ -1080,7 +1126,7 @@ function renderComputeMech() {
   }).join('');
   // the compute agent keeps docs/COMPUTE.md current; render it here (fetched once per visit to this page)
   if (S.computeDoc === undefined) { S.computeDoc = null; api('/api/doc?name=compute').then((d) => { S.computeDoc = (d && d.text) || ''; if (S.page === 'compute' && $('#mech')) renderComputeMech(); }).catch(() => {}); }
-  el.innerHTML = panels + `<article class="card md docmd" style="max-height:none;padding:18px 22px">${S.computeDoc === null ? '<div class="hint">Loading…</div>' : md(S.computeDoc || 'docs/COMPUTE.md is missing.', '')}</article>`;
+  el.innerHTML = jobsCardHTML() + panels + `<article class="card md docmd" style="max-height:none;padding:18px 22px">${S.computeDoc === null ? '<div class="hint">Loading…</div>' : md(S.computeDoc || 'docs/COMPUTE.md is missing.', '')}</article>`;
 }
 async function renderBuilderMech() {
   const syncCell = (r) => {

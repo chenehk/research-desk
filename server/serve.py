@@ -64,6 +64,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, core.chat_state(q["key"]))
             if p == "/api/tasks":
                 return self.send(200, core.list_tasks())
+            if p == "/api/jobs_view":
+                return self.send(200, core.jobs_view())
             if p == "/api/jobs":
                 return self.send(200, core.jobs_load())
             if p == "/api/approvals":

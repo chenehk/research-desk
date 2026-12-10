@@ -140,6 +140,9 @@ your edits on the Mac (picks, paper, RQs)
  └▶ commit → push (every poll and after each chat turn)
 ```
 
+**Compute page:** Jobs card on top (every cluster's jobs, arrays grouped, work by short name, last 24 h of
+ended jobs), then one card per cluster, then COMPUTE.md.
+
 **A job's life:**
 ```
 compute: sbatch → job.py add <cluster> <id> --work <p>/<work>   (or the worker lists it in status.json,
