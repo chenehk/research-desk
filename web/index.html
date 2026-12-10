@@ -126,7 +126,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #D5D9DE;background:#fff;color:#2A3038;border-radius:7px;padding:5px 10px;font-size:12.5px;cursor:pointer;text-decoration:none}
 .btn:hover{background:#F4F5F7}.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .btn.go{background:#E5484D;border-color:#E5484D;color:#fff}.btn.go:hover{background:#D63B40}.btn.on{color:#9A5B00;border-color:#F2C46D;background:#FFF8E6}
-.jobsbox{max-height:55vh;overflow:auto}.jbad{color:#DC2626;font-weight:600}.jdim td{opacity:.6}.jtag{font-size:10.5px;border-radius:4px;padding:0 4px;margin-left:4px;background:#EEF0F3;color:#5B6470}.jtag.session{background:#EEF2FE;color:#2F4FB5}
+.jobsbox{max-height:55vh;overflow:auto}.holdline{font-size:12.5px;color:#3A414B}.holdline .kv{margin-right:4px}.jbad{color:#DC2626;font-weight:600}.jdim td{opacity:.6}.jtag{font-size:10.5px;border-radius:4px;padding:0 4px;margin-left:4px;background:#EEF0F3;color:#5B6470}.jtag.session{background:#EEF2FE;color:#2F4FB5}
 .cpanel{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.cpanel.alert{border-color:#F3B4B6;box-shadow:inset 3px 0 0 #E5484D}
 .cphead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
 .bar.light{background:#ECEEF1}.envs{margin:4px 0 8px;padding-left:18px}
@@ -1059,7 +1059,7 @@ function jobsCardHTML() {
   Object.entries(S.cfg).forEach(([cid, c]) => {
     const st = S.clusters[cid] || {}; if (c.disabled) return;
     const groups = {};
-    (st.jobs || []).forEach((j) => { const b = j.id.split('_')[0]; (groups[b] = groups[b] || []).push(j); });
+    (st.jobs || []).filter((j) => !HOLD_JOB(j.name)).forEach((j) => { const b = j.id.split('_')[0]; (groups[b] = groups[b] || []).push(j); });
     Object.entries(groups).forEach(([b, ts]) => {
       const run = ts.filter((j) => j.state === 'RUNNING'), pend = ts.filter((j) => j.state !== 'RUNNING');
       const held = !run.length && pend.some((j) => /Held/i.test(j.reason || ''));
@@ -1074,7 +1074,29 @@ function jobsCardHTML() {
     });
   });
   const inq = new Set(live.map((j) => j.cid + ':' + j.id)), seen = new Set();
-  const ended = [...(jv.ended || [])].reverse().filter((e) => { const k = e.cluster + ':' + e.id; if (inq.has(k) || seen.has(k)) return false; seen.add(k); return true; });
+  const ended = [...(jv.ended || [])].reverse().filter((e) => { const k = e.cluster + ':' + e.id; if (inq.has(k) || seen.has(k) || HOLD_JOB(e.name)) return false; seen.add(k); return true; });
+  // GPU holds: one compact line per cluster. GPU queue: the jobs waiting for / running in the holds.
+  const when = (s) => s && s !== 'N/A' ? String(s).slice(5, 16).replace('T', ' ') : '?';
+  const hrs = (l) => { const m = String(l || '').match(/^(?:(\d+)-)?(\d+):(\d+)/); return m ? Math.round((+(m[1] || 0)) * 24 + +m[2] + +m[3] / 60) + ' h' : l; };
+  const holdLines = Object.entries(S.cfg).filter(([cid]) => (((S.clusters[cid] || {}).gpuq || {}).holds || []).length).map(([cid, c]) => {
+    const hs = S.clusters[cid].gpuq.holds, byType = {};
+    hs.forEach((h) => { const ty = PART_GPU(h.partition || ''); (byType[ty] = byType[ty] || []).push(h); });
+    const parts = Object.entries(byType).map(([ty, l]) => {
+      const run = l.filter((h) => h.state === 'RUNNING').map((h) => `<b>${h.gpus}×${esc(ty)} running</b> on ${esc(h.node || '?')}${h.free !== null && h.free !== undefined ? `, ${h.free} free` : ''}, ${esc(hrs(h.left))} left`);
+      const pend = l.filter((h) => h.state !== 'RUNNING'), first = pend.map((h) => h.start).filter((s) => s && s !== 'N/A').sort()[0];
+      return [...run, pend.length ? `${esc(ty)} ${pend.length > 1 ? pend.length + ' ' : ''}pending (est. ${esc(when(first))})` : ''].filter(Boolean).join(' · ');
+    });
+    return `<div class="holdline"><span class="kv">${esc(c.name)} holds</span> ${parts.join(' · ')}</div>`;
+  });
+  const day = Date.now() / 1000 - 86400;
+  const qsec = (x) => typeof x === 'number' ? (x > 1e12 ? x / 1000 : x) : Date.parse(x || '') / 1000 || 0;
+  const QORD = { pending: 0, interactive: 1, running: 2, done: 3, failed: 3 };
+  const gq = [];
+  Object.entries(S.cfg).forEach(([cid, c]) => (((S.clusters[cid] || {}).gpuq || {}).queue || []).forEach((e) => { if (!['done', 'failed'].includes(e.state) || qsec(e.mtime) >= day) gq.push({ ...e, cname: c.name }); }));
+  gq.sort((a, b) => (QORD[a.state] ?? 2) - (QORD[b.state] ?? 2) || qsec(b.mtime) - qsec(a.mtime));
+  const mins = (m) => m ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : '';
+  const gqHTML = gq.length ? `<table class="tbl jobs"><tr><th>cluster</th><th>name</th><th>state</th><th>GPUs</th><th>limit</th><th>hold</th><th>rc</th></tr>${gq.map((e) => `<tr class="${['done', 'failed'].includes(e.state) ? 'jdim' : ''}"><td>${esc(e.cname)}</td><td class="mono wrap">${esc(e.name || '')}</td><td><b class="${e.state === 'failed' ? 'jbad' : ''}">${esc(e.state || '')}</b></td><td>${esc(e.gpus || '')}${e.gpu ? ' × ' + esc(String(e.gpu).toUpperCase()) : ''}</td><td class="mono">${mins(e.minutes)}</td><td class="mono">${esc(e.hold || '')}</td><td class="mono ${e.state === 'failed' ? 'jbad' : ''}">${['done', 'failed'].includes(e.state) ? esc(e.rc ?? '') : ''}</td></tr>`).join('')}</table>`
+    : '<div class="hint">GPU queue empty: holds release after 10 idle min</div>';
   const order = { running: 0, pending: 1, held: 2 };
   live.sort((a, b) => order[a.state] - order[b.state] || (a.tag ? 1 : 0) - (b.tag ? 1 : 0) || a.cid.localeCompare(b.cid));
   const n = (s) => live.filter((j) => j.state === s).length, nbad = ended.filter((e) => JOB_BAD.test(e.sacct || '')).length;
@@ -1089,7 +1111,7 @@ function jobsCardHTML() {
   return `<article class="card cpanel">
     <div class="cpsum" onclick="toggleCluster('jobs')" role="button" aria-expanded="${open}"><div class="cphead"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="caret">${open ? '▾' : '▸'}</span><b style="font-size:15px">Jobs</b><span class="hint">all clusters</span></div></div>
       <div class="cpcounts"><span>${sum}</span></div></div>
-    ${open ? `<div class="tblbox jobsbox"><table class="tbl jobs"><tr><th>cluster</th><th>job</th><th>name</th><th>work</th><th>state</th><th>GPUs</th><th>elapsed / limit</th><th>node · start</th></tr>
+    ${open ? `${holdLines.join('')}<div class="kv" style="margin-top:6px">GPU queue</div>${gqHTML}<div class="kv" style="margin-top:6px">Jobs</div><div class="tblbox jobsbox"><table class="tbl jobs"><tr><th>cluster</th><th>job</th><th>name</th><th>work</th><th>state</th><th>GPUs</th><th>elapsed / limit</th><th>node · start</th></tr>
       ${live.map(row).join('')}${ended.length ? `<tr><td colspan="8" class="kv" style="padding-top:8px">Ended in the last 24 h</td></tr>${ended.map(erow).join('')}` : ''}</table></div>` : ''}</article>`;
 }
 function renderComputeMech() {

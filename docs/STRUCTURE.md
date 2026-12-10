@@ -140,8 +140,8 @@ your edits on the Mac (picks, paper, RQs)
  └▶ commit → push (every poll and after each chat turn)
 ```
 
-**Compute page:** Jobs card on top (every cluster's jobs, arrays grouped, work by short name, last 24 h of
-ended jobs), then one card per cluster, then COMPUTE.md.
+**Compute page:** Jobs card on top (hold lines per cluster · GPU queue · every cluster's jobs, arrays grouped,
+work by short name, last 24 h of ended jobs), then one card per cluster, then COMPUTE.md.
 
 **A job's life:**
 ```
