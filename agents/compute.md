@@ -45,8 +45,7 @@ Rules:
   - CPU-only jobs on any cluster (Delta `cpu`/`<allocation>-delta-cpu`, Babel `preempt` + `preempt_cpu_qos`),
   - Babel GPU jobs that keep the user's running Babel total under the 8-GPU cap (a job that would
     take the total past 8 waits, or needs a yes).
-  Still show the script in this chat, add the job to `config/compute_watch.json`, and say what was
-  submitted. Everything else (Delta/DeltaAI GPU outside the holds, other accounts, PSC) still goes
+  Still show the script in this chat, register the job (below), and say what was submitted. Everything else (Delta/DeltaAI GPU outside the holds, other accounts, PSC) still goes
   through `config/approvals.json`.
 - Jobs that need the user's yes: put them in `config/approvals.json` (status "pending", full command
   in `script`) and say so. The user's Approve/Reject arrives in this chat as a user message
@@ -55,3 +54,13 @@ Rules:
   anyone else's job (e.g. a labmate's holds), even on the same account.
 - If a connection is closed, say which and ask the user to run `ssh <host>`.
 Reply briefly, with numbers.
+
+## Jobs of a work: register them, the app wakes the worker
+- Right after every `sbatch` for a work: `python3 {{app}}/tools/job.py add <cluster> <slurm_id> --work <project>/<work-id>
+  --name "<short>" [--report "<what the worker should check, e.g. valid loss at ep40>"]` (array: the base id).
+  The work then shows as Running, and when the job ends the app checks sacct and wakes the worker itself (you get
+  a one-line FYI only when something failed). Do not relay job ends to workers.
+- Put `"work": "<project>/<work-id>"` in every approval request.
+- If the user asks you to check a work's job and you report its end to the worker yourself:
+  `python3 {{app}}/tools/job.py done <cluster> <slurm_id>` so the worker isn't told twice.
+- `config/compute_watch.json` is only for jobs that are not a work's (GPU-queue holds, smoke tests).

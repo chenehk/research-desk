@@ -106,10 +106,10 @@ Mac  ~/Projects/research-desk/    (app repo)
 │                 site.json   your details (never committed)
 ├── docs/         STRUCTURE.md (builder: this note) · COMPUTE.md (compute agent:
 │                 shown on the Compute page) · DECISIONS.md · SETUP.md
-├── tools/        ask.py rq.py work.py (merge) move_works.py import_project.py
+├── tools/        ask.py rq.py work.py (new, merge) job.py move_works.py import_project.py
 │                 publish.py  (builds + pushes the public copy)
 ├── projects/<p>/ project clones (own repos)
-└── local/        app state, never committed
+└── local/        app state, never committed (jobs.json: every work's Slurm jobs)
 
 Delta + DeltaAI  /path/to/cluster/root/
 ├── projects/<p>/works/<id>/   work folders
@@ -138,6 +138,17 @@ worker turn or job end
 
 your edits on the Mac (picks, paper, RQs)
  └▶ commit → push (every poll and after each chat turn)
+```
+
+**A job's life:**
+```
+compute: sbatch → job.py add <cluster> <id> --work <p>/<work>   (or the worker lists it in status.json,
+ │                                                               or its Slurm name starts with the work id)
+ ├▶ Works: ● Running while it is in the queue
+ └▶ leaves the queue → app asks sacct → wakes the worker with the result (one message per work;
+    an array = one job) → worker analyses → short message to you (unread dot)
+    · failed? compute gets a one-line FYI · app was stopped? checked on the next start
+    · already checked (compute `job.py done`, or the worker gave it a final state)? no message
 ```
 
 - Sync status per project is in the "last sync" column above. A failed pull aborts and leaves the repo as it was.

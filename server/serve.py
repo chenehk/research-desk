@@ -64,6 +64,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, core.chat_state(q["key"]))
             if p == "/api/tasks":
                 return self.send(200, core.list_tasks())
+            if p == "/api/jobs":
+                return self.send(200, core.jobs_load())
             if p == "/api/approvals":
                 return self.send(200, core.approvals())
             if p == "/api/unread":
@@ -117,6 +119,10 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/work_new":
                 return self.send(200, core.new_work(b["project"], b["slug"], b["short"], b.get("title", ""), b.get("question", ""),
                                                     b.get("rq"), b.get("where", "delta"), b.get("cwd"), b.get("kind")))
+            if p == "/api/job":
+                if b.get("op") == "done":
+                    return self.send(200, core.job_done(b["cluster"], b["id"], b.get("by", "")))
+                return self.send(200, core.job_add(b["cluster"], b["id"], b["work"], b.get("name", ""), b.get("report", ""), b.get("by", "")))
             if p == "/api/work_merge":
                 return self.send(200, core.merge_work(b["project"], b["from"], b["into"], bool(b.get("dry"))))
             if p == "/api/restart":

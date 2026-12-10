@@ -287,37 +287,17 @@ def tracked_jobs():
 
 
 def check_tracked(state):
-    """A tracked job that has left the queue has ended: look up how, log it, wake its worker."""
-    seen = rjson(TRACK, {}) or {}
+    """Work jobs: the app's list (check_work_jobs). Jobs a worker records itself (status.json `jobs` with a
+    slurm_id) join the list the first time they are seen. Then the compute agent's own watch list."""
     for proj, wid, cid, sid, name in tracked_jobs():
-        cst = state.get(cid) or {}
-        if cst.get("state") != "connected":
-            continue
-        key = f"{cid}:{sid}"
-        inq = any(j["id"] == sid for j in cst.get("jobs") or [])
-        if inq:
-            seen[key] = "queued"
-            continue
-        if seen.get(key) in ("ended",):
-            continue
-        if seen.get(key) != "queued":  # never saw it queued in this app: record silently once
-            seen[key] = "ended"
-            continue
-        host = clusters_cfg()[cid]["host"]
-        rc, out, err = ssh(host, f"sacct -j {sid} -X -n -P -o State,ExitCode,Elapsed")
-        how = (out.strip().splitlines() or [""])[0]
-        if rc != 0 or not how or how.split("|")[0] in ("UNKNOWN", "PENDING", "RUNNING", "REQUEUED", "CONFIGURING", "RESIZING", "SUSPENDED"):
-            continue  # not clearly ended (sacct unsure or the job is still alive): stay 'queued', ask again next poll
-        seen[key] = "ended"
-        ev = {"t": now(), "project": proj, "work": wid, "cluster": cid, "job": sid, "name": name, "sacct": how}
-        with open(EVENTS, "a") as f:
-            f.write(json.dumps(ev) + "\n")
-        sync_after_work(proj, wid, f"job {sid} ended ({how.split('|')[0]})")
-        if settings()["autowake_workers"]:
-            agent_send(f"work:{proj}:{wid}",
-                       f"[runner] Slurm job {sid} ({name}) on {cid} has ended: {how}. Check its output, update "
-                       f"report.md and results.json if this changes them, and tell me what happened in two lines.",
-                       auto=True)
+        base = sid.split("_")[0]
+        if base.isdigit() and not any(j["cluster"] == cid and j["id"] == base for j in jobs_load()):
+            try:
+                job_add(cid, base, f"{proj}/{wid}", name=name, by="worker record")
+            except ValueError:
+                pass
+    check_work_jobs(state)
+    seen = rjson(TRACK, {}) or {}
     check_compute_watch(state, seen)
     wjson(TRACK, seen)
 
@@ -329,6 +309,8 @@ def check_compute_watch(state, seen):
         cid, sid, why = e.get("cluster", ""), str(e.get("job") or ""), e.get("why", "")
         cst = state.get(cid) or {}
         key = f"compute:{cid}:{sid}"
+        if (cid, sid.split("_")[0]) in {(j["cluster"], j["id"]) for j in jobs_load()}:
+            continue  # a work's job: the app wakes the worker itself
         if not sid or seen.get(key) == "ended" or cst.get("state") != "connected":
             continue
         if any(j["id"] == sid or j["id"].startswith(sid + "_") for j in cst.get("jobs") or []):
@@ -344,6 +326,149 @@ def check_compute_watch(state, seen):
             f.write(json.dumps({"t": now(), "agent": "compute", "cluster": cid, "job": sid, "name": why, "sacct": how}) + "\n")
         agent_send("compute", f"[runner] job {sid} ({why}) on {cid} ended: {how}. Read its logs"
                               + (f" ({e['log']})" if e.get("log") else "") + " and report in two lines.", auto=True)
+
+
+# ---------------------------------------------------------------- work jobs (the app's own list)
+#
+# local/jobs.json: every Slurm job that belongs to a work, added at submission (`tools/job.py add`) or picked up
+# from the queue when its Slurm name starts with a work id. Running/Open on the Works page and the card's Jobs
+# come from here. When a job leaves the queue the app asks sacct how it ended and wakes the work's worker (one
+# message per work, an array counted as one job). Checked on every poll, so jobs that ended while the app was
+# stopped are found on the next start. A job someone already checked (compute: `job.py done`; the worker: a
+# final state for it in status.json/work.json jobs) is taken off without a message.
+
+JOBS = os.path.join(LOCAL, "jobs.json")
+ALIVE = ("PENDING", "RUNNING", "REQUEUED", "CONFIGURING", "RESIZING", "SUSPENDED", "COMPLETING", "UNKNOWN")
+
+
+def jobs_load():
+    return rjson(JOBS, []) or []
+
+
+def job_add(cluster, sid, work, name="", report="", by=""):
+    """Register a job for a work ("<project>/<work-id>"). Array jobs: give the base id (25150314)."""
+    sid = str(sid).split("_")[0].strip()
+    proj, _, wid = (work or "").partition("/")
+    if not sid.isdigit():
+        raise ValueError(f"not a Slurm job id: {sid}")
+    if cluster not in clusters_cfg():
+        raise ValueError(f"unknown cluster {cluster}")
+    if not os.path.exists(os.path.join(PROJECTS, proj, "works", wid, "work.json")):
+        raise ValueError(f"no work {work} (give <project>/<work-id>)")
+    with _lock:
+        js = jobs_load()
+        j = next((x for x in js if x["cluster"] == cluster and x["id"] == sid), None)
+        if not j:
+            j = {"cluster": cluster, "id": sid, "added": now(), "state": "queued"}
+            js.append(j)
+        j.update({"project": proj, "work": wid, **({"name": name} if name else {}), **({"report": report} if report else {}),
+                  **({"by": by} if by else {})})
+        wjson(JOBS, js)
+    return j
+
+
+def job_done(cluster, sid, by=""):
+    """Someone already checked this job's end and told the worker: take it off, no message."""
+    sid = str(sid).split("_")[0]
+    with _lock:
+        js = jobs_load()
+        j = next((x for x in js if x["cluster"] == cluster and x["id"] == sid), None)
+        if not j:
+            raise ValueError(f"job {cluster}:{sid} is not on the list")
+        j.update(state="ended", handled_by=by or "checked", ended=j.get("ended") or now())
+        wjson(JOBS, js)
+    return j
+
+
+def jobs_of(proj, wid):
+    return [j for j in jobs_load() if j.get("project") == proj and j.get("work") == wid]
+
+
+def _adopt_named(state):
+    """A queued job whose Slurm name starts with a work id (exp-013-granary-…-pilot) belongs to that work."""
+    known = {(j["cluster"], j["id"]) for j in jobs_load()}
+    ids = [(p["name"], w["id"]) for p in list_projects() for w in load_works(p["name"]) if w.get("status") != "merged"]
+    for cid, cst in state.items():
+        for q in (cst or {}).get("jobs") or []:
+            base = q["id"].split("_")[0]
+            if (cid, base) in known:
+                continue
+            hits = [(p, w) for p, w in ids if q["name"] == w or q["name"].startswith(w + "-")]
+            if len(hits) == 1:
+                job_add(cid, base, f"{hits[0][0]}/{hits[0][1]}", name=q["name"], by="name")
+                known.add((cid, base))
+
+
+def _checked_by_worker(proj, wid, sid):
+    """True when the work's own job records already give this job a final state (the worker checked it)."""
+    d = os.path.join(PROJECTS, proj, "works", wid)
+    for f in ("status.json", "work.json"):
+        for j in (rjson(os.path.join(d, f), {}) or {}).get("jobs") or []:
+            if isinstance(j, dict) and str(j.get("slurm_id") or "").split("_")[0] == sid:
+                st = str(j.get("state") or "").upper()
+                if st and st.split()[0] not in ALIVE + ("SUBMITTED", "QUEUED", "PLANNED"):
+                    return True
+    return False
+
+
+def check_work_jobs(state):
+    try:
+        _adopt_named(state)
+    except Exception:
+        pass
+    ended = {}  # (project, work) -> [job]
+    for j in [x for x in jobs_load() if x.get("state") != "ended"]:
+        cst = state.get(j["cluster"]) or {}
+        if cst.get("state") != "connected":  # disconnected or stale queue: decide nothing this round
+            continue
+        if any(q["id"] == j["id"] or q["id"].startswith(j["id"] + "_") for q in cst.get("jobs") or []):
+            continue
+        host = clusters_cfg()[j["cluster"]]["host"]
+        rc, out, err = ssh(host, f"sacct -j {j['id']} -X -n -P -o JobID,State,ExitCode,Elapsed", timeout=60)
+        rows = [r.split("|") for r in out.strip().splitlines() if r.count("|") >= 3]
+        if rc != 0 or not rows or any(r[1].split()[0] in ALIVE for r in rows):
+            continue  # sacct unsure or something still alive: ask again next poll
+        states = {}
+        for r in rows:
+            states[r[1].split()[0]] = states.get(r[1].split()[0], 0) + 1
+        if len(rows) == 1:
+            final = f"{rows[0][1].split()[0]} (exit {rows[0][2]}, {rows[0][3]})"
+        else:
+            final = f"{len(rows)} tasks: " + ", ".join(f"{n} {s}" for s, n in sorted(states.items()))
+        failed = any(s not in ("COMPLETED",) for s in states)
+        with _lock:
+            js = jobs_load()
+            x = next((y for y in js if y["cluster"] == j["cluster"] and y["id"] == j["id"]), None)
+            if not x or x.get("state") == "ended":
+                continue
+            x.update(state="ended", final=final, failed=failed, ended=now())
+            wjson(JOBS, js)
+        with open(EVENTS, "a") as f:
+            f.write(json.dumps({"t": now(), "project": j["project"], "work": j["work"], "cluster": j["cluster"],
+                                "job": j["id"], "name": j.get("name", ""), "sacct": final}) + "\n")
+        ended.setdefault((j["project"], j["work"]), []).append({**x})
+    for (proj, wid), js in ended.items():
+        sync_after_work(proj, wid, "jobs ended: " + ", ".join(j["id"] for j in js))
+        todo = [j for j in js if not _checked_by_worker(proj, wid, j["id"])]
+        with _lock:
+            allj = jobs_load()
+            for y in allj:
+                if y.get("project") == proj and y.get("work") == wid and y["id"] in {j["id"] for j in js}:
+                    y["handled_by"] = "worker" if y["id"] not in {j["id"] for j in todo} else "app"
+            wjson(JOBS, allj)
+        if not todo:
+            continue
+        lines = [f"- {j.get('name') or 'job'} {j['id']} on {j['cluster']}: {j['final']}"
+                 + (f". Check: {j['report']}" if j.get("report") else "") for j in todo]
+        agent_send(f"work:{proj}:{wid}",
+                   "[runner] These jobs of yours have ended:\n" + "\n".join(lines) +
+                   "\nAnalyse the output (logs, results), update report.md / results.json / status.json, and give the "
+                   "user a short message: what ran, what came out, what's next.", auto=True)
+        bad = [j for j in todo if j.get("failed")]
+        if bad:
+            agent_send("compute", "[runner] FYI, not all jobs completed (the worker is looking at them): "
+                       + "; ".join(f"{proj}/{wid} {j['cluster']}:{j['id']} {j['final']}" for j in bad)
+                       + ". Check for a cluster-side cause (node, quota, time limit); reply in one line.", auto=True)
 
 
 APPROVALS = os.path.join(CONFIG, "approvals.json")  # written by the compute agent; git-ignored
@@ -475,13 +600,27 @@ def load_works(proj):
     for wid in sorted(os.listdir(base)) if os.path.isdir(base) else []:
         w = rjson(os.path.join(base, wid, "work.json"))
         if w:
-            works.append(w)
+            works.append(_with_status(w, os.path.join(base, wid)))
     return works
+
+
+def _with_status(w, d):
+    """Works in a cluster clone: the worker's status.json comes to the Mac with the clone's commits but nobody
+    merges it into work.json (the cluster owns that file). Overlay it when reading, the same way refresh_work does."""
+    st = rjson(os.path.join(d, "status.json"), {}) or {}
+    if not st or not isinstance(st, dict):
+        return w
+    upd = {k: st[k] for k in WORKER_FIELDS if k in st}
+    if "code" in upd:
+        upd["code"] = _merge_code(w.get("code"), upd["code"])
+    if "jobs" in upd:
+        upd["jobs"] = _merge_jobs(w.get("jobs"), upd["jobs"], (w.get("agent") or {}).get("where", "delta"))
+    return {**w, **upd}
 
 
 def work_detail(proj, wid):
     d = os.path.join(PROJECTS, proj, "works", wid)
-    w = rjson(os.path.join(d, "work.json"), {})
+    w = _with_status(rjson(os.path.join(d, "work.json"), {}) or {}, d)
     res = rjson(os.path.join(d, "results.json"), {}) or {}
     report = ""
     if os.path.exists(os.path.join(d, "report.md")):
@@ -506,6 +645,10 @@ def work_detail(proj, wid):
     runner = ""
     if os.path.exists(os.path.join(d, "runner_report.md")):
         runner = open(os.path.join(d, "runner_report.md")).read()[-6000:]
+    mine = [{"slurm_id": j["id"], "cluster": j["cluster"], "name": j.get("name", ""), "state": j.get("final") or j["state"],
+             "desk": True} for j in jobs_of(proj, wid)]
+    have = {(mj["cluster"], mj["slurm_id"]) for mj in mine}
+    w = {**w, "jobs": mine + [x for x in (w.get("jobs") or []) if not (isinstance(x, dict) and (x.get("cluster", "delta"), str(x.get("slurm_id") or "").split("_")[0]) in have)]}
     return {**w, "report": report, "runner_report": runner, "tables": res.get("tables") or {},
             "metrics": res.get("metrics") or {}, "figures": figs,
             "summary": res.get("summary") or {}, "artifact": res.get("artifact") or None}
@@ -521,6 +664,10 @@ def project_detail(proj):
         d = os.path.join(base, "works", w["id"])
         res = rjson(os.path.join(d, "results.json"), {}) or {}
         nfig = len([f for f in os.listdir(os.path.join(d, "figs")) if f.endswith(".png")]) if os.path.isdir(os.path.join(d, "figs")) else 0
+        mine = [{"slurm_id": j["id"], "cluster": j["cluster"], "name": j.get("name", ""), "state": j.get("final") or j["state"],
+                 "desk": True} for j in jobs_of(proj, w["id"])]
+        have = {(mj["cluster"], mj["slurm_id"]) for mj in mine}
+        w = {**w, "jobs": mine + [x for x in (w.get("jobs") or []) if not (isinstance(x, dict) and (x.get("cluster", "delta"), str(x.get("slurm_id") or "").split("_")[0]) in have)]}
         works.append({k: w.get(k) for k in ("id", "title", "question", "status", "section", "kind", "workspace", "code", "jobs", "claims", "agent", "conclusion", "short", "merged_into")}
                      | {"n_tables": len(res.get("tables") or {}), "n_figs": nfig})
     paper = open(os.path.join(base, "paper.md")).read() if os.path.exists(os.path.join(base, "paper.md")) else ""
@@ -959,7 +1106,7 @@ def agent_spec(key):
         proj = rest[0]
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": "orchestrator",
                 "prompt": role_prompt("orchestrator", project=proj, app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*)"}
     if kind == "rq":
         proj, rid = rest
         r = rq_get(proj, rid) or {}
@@ -969,7 +1116,7 @@ def agent_spec(key):
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": role,
                 "prompt": role_prompt(role, project=proj, rq=rid, question=r.get("question", ""), app=APP) + peer_note(),
                 "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(ls:*),"
-                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*)"}
+                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*)"}
     if kind == "work":
         proj, wid = rest
         w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
@@ -992,7 +1139,7 @@ def agent_spec(key):
                 "tools": "Bash,Read,Edit,Write,Glob,Grep"}
     if kind == "compute":
         return {"where": "local", "cwd": APP, "role": "compute", "prompt": role_prompt("compute", app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*)"}
     if kind == "builder":
         return {"where": "local", "cwd": APP, "role": "builder", "prompt": role_prompt("builder", app=APP) + peer_note(),
                 "tools": "Read,Grep,Glob,Edit,Write,Bash"}

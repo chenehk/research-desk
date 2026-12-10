@@ -46,6 +46,10 @@ missing, say so and stop.
   edit another work's scripts. To use another work's script, read it at a commit (`role: reads`); a tool several
   works need becomes an Op artifact with versions. Never produce a result from code that is not in git. Give `jobs` as objects, e.g. `[{"slurm_id": "24900026", "name": "pilot", "state": "pending"}]`;
   the app merges them into the job list by Slurm id.
+  You don't need to watch your jobs: when one ends the app checks sacct and messages you (analyse it, update
+  report/results/status, give the user a short message). If you check a job's end yourself first (e.g. the user
+  asked), give it its final state in status.json `jobs` (`"state": "COMPLETED"` or `"FAILED"`), so the app
+  doesn't message you about it again.
 
 ## The old CLAUDE.md does not apply
 If your folder is under `papers/<project>/explorations/`, Claude Code also loads `papers/<project>/CLAUDE.md`.
