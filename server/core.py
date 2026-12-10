@@ -1327,6 +1327,14 @@ GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0",
            "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15"}
 
 
+def _clone_lock(clone):
+    """Shell lines: hold <clone>/.git/desk.lock for the rest of the remote script, so two git runs in one clone
+    (a worker turn's sync, a new work, a move; Delta and DeltaAI share /work) never overlap. Overlapping
+    fetches leave FETCH_HEAD with two branches: 'Cannot rebase onto multiple branches'."""
+    q = shlex.quote(clone + "/.git/desk.lock")
+    return f"exec 9>{q} && flock -w 120 9 || {{ echo LOCKBUSY; exit 7; }}\n"
+
+
 def _sync_lock(name):
     with _lock:
         return _sync_locks.setdefault(name, threading.RLock())
@@ -1402,7 +1410,7 @@ def cluster_sync(proj, cid, msg):
         return {"ok": False, "note": f"no clone known on {cid}"}
     with _sync_lock(f"{clone}@{proj}"):
         script = f"""cd {shlex.quote(clone)} || exit 3
-export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=15'
+{_clone_lock(clone)}export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=15'
 git add -A -- works
 if ! git diff --cached --quiet; then git commit -q -m {shlex.quote(msg)} || exit 4; echo COMMITTED; fi
 git pull -q --rebase --autostash || {{ git rebase --abort 2>/dev/null; echo PULLFAIL; exit 5; }}
@@ -1489,7 +1497,7 @@ grep -rIl --exclude-dir=__pycache__ {shlex.quote(old)} . 2>/dev/null | sed 's/^/
     new = {**w, "agent": {**a, "folder": dest} if split else {**a, "cwd": dest}, "moved_from": f"{cid}:{old}", "moved": now()}
     with _sync_lock("mac:" + proj):
         mac_sync(proj)  # flush the Mac's own edits first, so the pull after the move is clean
-        script = f"""set -e
+        script = f"""{_clone_lock(clone)}set -e
 export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'
 git -C {shlex.quote(clone)} pull -q --rebase --autostash
 mkdir -p {qd}
@@ -1549,7 +1557,7 @@ def new_work(proj, slug, short, title="", question="", rq=None, where="delta", c
          **({"kind": kind} if kind else {}), "agent": agent, "code": [], "jobs": [], "created": now()}
     with _sync_lock("mac:" + proj):
         mac_sync(proj)
-        script = f"""set -e
+        script = f"""{_clone_lock(clone)}set -e
 export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'
 git -C {shlex.quote(clone)} pull -q --rebase --autostash
 mkdir -p {shlex.quote(dest)}/scripts && touch {shlex.quote(dest)}/scripts/.keep
@@ -1600,7 +1608,7 @@ def merge_work(proj, src, into, dry=False):
         host, f = clusters_cfg()[cid]["host"], f"{clone_path(proj, cid)}/works/{src}/work.json"
         py = ("import json,sys; f=sys.argv[1]; w=json.load(open(f)); w.update(json.loads(sys.argv[2])); "
               "json.dump(w,open(f,'w'),indent=1)")
-        rc, out, err = ssh(host, f"git -C {shlex.quote(clone_path(proj, cid))} pull -q --rebase --autostash; "
+        rc, out, err = ssh(host, _clone_lock(clone_path(proj, cid)) + f"git -C {shlex.quote(clone_path(proj, cid))} pull -q --rebase --autostash; "
                                  f"python3 -c {shlex.quote(py)} {shlex.quote(f)} {shlex.quote(json.dumps(upd))}", timeout=90)
         if rc != 0:
             raise RuntimeError(f"could not update {src} on {cid}: {(err or out).strip()[:200]}")

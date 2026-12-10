@@ -168,7 +168,7 @@ this folder ──git push──▶ github.com/<owner>/research-desk-private   c
   `compute_watch.json`). Projects are their own repos (`rd-<p>`).
 - The builder pushes the private repo and republishes after every commit.
 
-- Agents never commit or push. The app does.
+- Agents never commit or push. The app does. On a cluster clone it holds `.git/desk.lock`, so two syncs never overlap.
 - espnet: push only to `origin` (`<github-user>/espnet`), never `upstream`. A push waits for your OK while a PR from
   that branch is open.
 - Never force-push, never rewrite history.

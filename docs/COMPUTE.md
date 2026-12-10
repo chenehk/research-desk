@@ -94,6 +94,7 @@ Commands on the login node: `gpuq add <script> --gpus N --minutes M [--gpu a40|a
 ```
 
 - Cap: at most **8 GPUs running** across your Babel jobs, gateway included (your limit, not Slurm's).
+- CPU-only jobs: `-p preempt -q preempt_cpu_qos` (no GPU, can be preempted, use `--requeue`).
 - Every Babel job needs your approval. GitHub over SSH works from Babel (your Babel key is on your GitHub account).
 
 #### 5. Approvals
