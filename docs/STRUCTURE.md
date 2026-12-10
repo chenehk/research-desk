@@ -53,7 +53,8 @@ project (owsm_v5)
 ```
 
 Page tabs:
-- **Works**: every RQ/Op with "● Running" / "✓ Done" work names.
+- **Works**: every RQ/Op with its work names on three lines: "● Running" (a job in the queue),
+  "◐ Open" (not done, no job in the queue), "✓ Done".
 - **Results**: concluded RQs and done Ops only.
 - **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.
 - **Paper**, **Log**.

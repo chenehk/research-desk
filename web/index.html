@@ -140,7 +140,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .plaingrp.op{border-left-color:#0F9F8F}.plaingrp.open{box-shadow:0 2px 10px rgba(30,60,140,.10);border-color:#C7D4FA}
 .plainhead{cursor:pointer;font-weight:600;font-size:14px;color:#1F2A44;padding:1px 0}.plainhead:hover{color:var(--blue)}
 .psub{font-size:12.5px;color:#3A414B;padding-left:2px}.psub.concl{color:#14532D}.pdraft{font-size:11px;font-weight:600;color:#9A3412;background:#FFEDD5;border-radius:8px;padding:1px 7px;margin-left:6px}
-.wline{font-size:12.5px;color:#3A414B;padding-left:2px;line-height:1.5}.wline .wl{font-weight:600;margin-right:2px}.wline .wl.run{color:#15803D}.wline .wl.done{color:#8A919B}
+.wline{font-size:12.5px;color:#3A414B;padding-left:2px;line-height:1.5}.wline .wl{font-weight:600;margin-right:2px}.wline .wl.run{color:#15803D}.wline .wl.open{color:#B45309}.wline .wl.done{color:#8A919B}
 .wlink{color:inherit;text-decoration:none;border-bottom:1px dotted #9AA3AE}.wlink:hover,.wlink.on{color:var(--blue);border-bottom-color:var(--blue)}
 .plaingrp .grpworks{padding:0;gap:2px}.plaingrp>.body{border-top:1px solid #ECEEF1;margin-top:4px;padding:6px 0 4px;gap:8px}.plaingrp .work{margin:6px 0 2px}.plaingrp .work .body{padding:14px;gap:16px}
 
@@ -606,13 +606,15 @@ const SIGNALS = [
 ];
 function workDots(w) { return SIGNALS.filter(([f]) => f(w)).map(([, c, l]) => `<span class="sdot" style="background:${c}" title="${l}"></span>`).join(''); }
 function worksList(ws) {
-  // Plain text: "> Running: a, b" and "> Done: c"; each name opens the work card (shown below) and its worker chat.
-  const run = ws.filter((w) => !WORK_DONE(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
+  // Plain text, three lines: Running (a job in the queue), Open (not done, no job in the queue), Done.
+  // Each name opens the work card (shown below).
+  const live = (w) => (w.jobs || []).some(JOB_LIVE);
+  const run = ws.filter((w) => !WORK_DONE(w) && live(w)), open = ws.filter((w) => !WORK_DONE(w) && !live(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
   const merged = (w) => (S.P.works || []).filter((m) => m.merged_into === w.id).map((m) => `<span class="hint" title="${esc(m.id)} was merged into this work">+ ${esc(workName(m))}</span>`);
   const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>${merged(w).length ? ' (' + merged(w).join(', ') + ')' : ''}${workDots(w)}`;
-  const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${cls === 'run' ? '●' : '✓'} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
+  const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${{ run: '●', open: '◐', done: '✓' }[cls]} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
   const pid = S._boxId; S._boxId = null; const wi = rqsOf('idea').filter((r) => r.parent && r.parent === pid);
-  return line('Running', 'run', run) + line('Done', 'done', done)
+  return line('Running', 'run', run) + line('Open', 'open', open) + line('Done', 'done', done)
     + (wi.length ? `<div class="wline"><span class="wl done">○ Ideas:</span> ${wi.map((r) => `<a href="#" class="wlink" title="${esc(r.question)}" onclick="pickTab('ideas');return false">${esc(r.question.length > 48 ? r.question.slice(0, 46) + '…' : r.question)}</a>`).join(', ')}</div>` : '')
     + (opened ? workCard(opened) : '');
 }
