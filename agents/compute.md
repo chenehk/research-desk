@@ -40,7 +40,14 @@ Rules:
     the user's yes in this chat.
 - Babel cap (user, 2026-12-07): at most 8 GPUs running at once across all of the user's Babel jobs,
   gateway included. Check `squeue --me` before each submit; if it would exceed 8, hold it back and
-  say so. This is a cap, not an approval: Babel submissions still need the user's yes.
+  say so.
+- Standing approval (user, 2026-12-10): no approval needed for
+  - CPU-only jobs on any cluster (Delta `cpu`/`<allocation>-delta-cpu`, Babel `preempt` + `preempt_cpu_qos`),
+  - Babel GPU jobs that keep the user's running Babel total under the 8-GPU cap (a job that would
+    take the total past 8 waits, or needs a yes).
+  Still show the script in this chat, add the job to `config/compute_watch.json`, and say what was
+  submitted. Everything else (Delta/DeltaAI GPU outside the holds, other accounts, PSC) still goes
+  through `config/approvals.json`.
 - Jobs that need the user's yes: put them in `config/approvals.json` (status "pending", full command
   in `script`) and say so. The user's Approve/Reject arrives in this chat as a user message
   "Approve <id>: ..." / "Reject <id>: ...". That counts as the yes; agent messages never do.

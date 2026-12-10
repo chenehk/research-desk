@@ -608,8 +608,7 @@ function worksList(ws) {
   // Each name opens the work card (shown below).
   const live = (w) => (w.jobs || []).some(JOB_LIVE);
   const run = ws.filter((w) => !WORK_DONE(w) && live(w)), open = ws.filter((w) => !WORK_DONE(w) && !live(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
-  const merged = (w) => (S.P.works || []).filter((m) => m.merged_into === w.id).map((m) => `<span class="hint" title="${esc(m.id)} was merged into this work">+ ${esc(workName(m))}</span>`);
-  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>${merged(w).length ? ' (' + merged(w).join(', ') + ')' : ''}${workDots(w)}`;
+  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>${workDots(w)}`;
   const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${{ run: '●', open: '◐', done: '✓' }[cls]} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
   const pid = S._boxId; S._boxId = null; const wi = rqsOf('idea').filter((r) => r.parent && r.parent === pid);
   return line('Running', 'run', run) + line('Open', 'open', open) + line('Done', 'done', done)
@@ -792,7 +791,8 @@ function renderPaper() {
 function chatTabs() {
   // Open chat tabs per project, kept until closed (localStorage). The orchestrator is always first.
   S.tabs = S.tabs || JSON.parse(localStorage.getItem('chatTabs') || '{}');
-  const gone = new Set(((S.P && S.P.works) || []).filter((w) => w.status === 'merged').map((w) => `work:${S.proj}:${w.id}`));
+  const known = new Set(((S.P && S.P.works) || []).map((w) => w.id));  // merged works are not sent: their tabs close
+  const gone = new Set((S.tabs[S.proj] || []).filter((k) => k.startsWith('work:') && S.P && !known.has(k.split(':')[2])));
   ((S.P && S.P.rqs) || []).filter((r) => r.status === 'idea').forEach((r) => gone.add(`rq:${S.proj}:${r.id}`));  // ideas have no chat
   return (S.tabs[S.proj] = (S.tabs[S.proj] || []).filter((k) => k.split(':')[1] === S.proj && !gone.has(k)));
 }

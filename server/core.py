@@ -516,6 +516,8 @@ def project_detail(proj):
     pj = rjson(os.path.join(base, "project.json"), {})
     works = []
     for w in load_works(proj):
+        if w.get("status") == "merged":  # retired into another work: no trace on the pages (folder stays as history)
+            continue
         d = os.path.join(base, "works", w["id"])
         res = rjson(os.path.join(d, "results.json"), {}) or {}
         nfig = len([f for f in os.listdir(os.path.join(d, "figs")) if f.endswith(".png")]) if os.path.isdir(os.path.join(d, "figs")) else 0

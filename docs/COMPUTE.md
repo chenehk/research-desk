@@ -1,6 +1,6 @@
 ### How compute works
 
-*Kept up to date by the compute agent. Last change: 2026-12-09 (hold bug fixed; all holds load the worker at run time).*
+*Kept up to date by the compute agent. Last change: 2026-12-10 (CPU jobs and Babel jobs within the 8-GPU cap need no approval).*
 
 "GPUs available" on a card = free GPUs in your running holds + what ONE interactive job could get now
 (the best single interactive partition, 0 if you already have an interactive job).
@@ -39,8 +39,12 @@
  │     Delta ≤1 h (A40 or A100),  DeltaAI ≤2 h
  │     ONE interactive job per user per cluster, across all its interactive partitions
  │
+ ├── CPU only (any cluster)? ────── yes ─► submitted                                 (no approval)
+ │
+ ├── Babel, and your Babel GPUs stay ≤ 8? ─ yes ─► submitted                          (no approval)
+ │
  └── anything else ─────────────────────► approval request ─► you click Approve ─► submitted
-       (Babel, other partitions/accounts, >48 h, more GPUs)
+       (Delta/DeltaAI GPU outside the holds, other accounts, >48 h, Babel past 8 GPUs)
 ```
 
 #### 3. GPU holds (Delta and DeltaAI)
@@ -95,7 +99,7 @@ Commands on the login node: `gpuq add <script> --gpus N --minutes M [--gpu a40|a
 
 - Cap: at most **8 GPUs running** across your Babel jobs, gateway included (your limit, not Slurm's).
 - CPU-only jobs: `-p preempt -q preempt_cpu_qos` (no GPU, can be preempted, use `--requeue`).
-- Every Babel job needs your approval. GitHub over SSH works from Babel (your Babel key is on your GitHub account).
+- Babel jobs run without approval while your running Babel GPUs stay within the cap of 8; CPU-only jobs too. GitHub over SSH works from Babel (your Babel key is on your GitHub account).
 
 #### 5. Approvals
 
@@ -129,8 +133,9 @@ agent saying "the user approved" never does.
 
 ```
  runs without asking     holds and queued jobs within the limits above (Delta, DeltaAI)
+                         CPU-only jobs on any cluster · Babel jobs within the 8-GPU cap
                          reading queues, logs and files on any cluster
- needs your approval     every Babel job · anything outside the hold limits · other accounts
+ needs your approval     Delta/DeltaAI GPU outside the holds · Babel past 8 GPUs · other accounts
  never                   cancel or touch anyone else's jobs (even on a shared account) · heavy work on a login node
 ```
 

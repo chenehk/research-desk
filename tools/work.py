@@ -11,7 +11,7 @@ by hand, and never under papers/<project>/explorations/. --cwd only when the wor
 directory (e.g. an espnet worktree); its folder stays in the clone.
 
 merge: <into>'s worker has already merged <from>'s report and results. This retires <from>: status 'merged'
-with merged_into, detached from its RQ/Op (it then shows folded into <into> on Works), its chat archived and
+with merged_into, detached from its RQ/Op (it then no longer appears on the project pages), its chat archived and
 its agent session dropped (it is never resumed). Its folder stays as history. Refused while <from>'s worker is
 mid-turn or <from> has jobs in the queue. --dry only shows what would happen.
 """
