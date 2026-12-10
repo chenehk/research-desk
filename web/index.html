@@ -556,7 +556,7 @@ function opCard(r, mode) {
 function plainBox(r, kind, sub, body, ws) {
   S._boxId = r.id;
   const open = S.openRq === r.id;
-  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="clickOne(() => openRq('${r.id}'))" ondblclick="clickTwo(() => chatRq('${r.id}'))" role="button" aria-expanded="${open}">${esc(itemName(r))}${(S.wip || {})[`rq:${S.proj}:${r.id}`] ? WIP_TAG : ''}${(S.unread || {})[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => (S.unread || {})[`work:${S.proj}:${w}`]) ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
+  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="clk(event, () => openRq('${r.id}'), () => chatRq('${r.id}'))" role="button" aria-expanded="${open}">${esc(itemName(r))}${(S.wip || {})[`rq:${S.proj}:${r.id}`] ? WIP_TAG : ''}${(S.unread || {})[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => (S.unread || {})[`work:${S.proj}:${w}`]) ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
 }
 function rqsOf(st) { return (S.P.rqs || []).filter((r) => r.status === st); }
 function rqOfWork(id) { return (S.P.rqs || []).find((r) => (r.works || []).includes(id)); }
@@ -611,7 +611,7 @@ function worksList(ws) {
   // Each name opens the work card (shown below).
   const live = (w) => (w.jobs || []).some(JOB_LIVE);
   const run = ws.filter((w) => !WORK_DONE(w) && live(w)), open = ws.filter((w) => !WORK_DONE(w) && !live(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
-  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="clickOne(() => openWork('${w.id}'));return false" ondblclick="clickTwo(() => chatWork('${w.id}'));return false">${esc(workName(w))}</a>${(S.wip || {})[`work:${S.proj}:${w.id}`] ? WIP_TAG : ''}${workDots(w)}`;
+  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="clk(event, () => openWork('${w.id}'), () => chatWork('${w.id}'));return false">${esc(workName(w))}</a>${(S.wip || {})[`work:${S.proj}:${w.id}`] ? WIP_TAG : ''}${workDots(w)}`;
   const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${{ run: '●', open: '◐', done: '✓' }[cls]} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
   const pid = S._boxId; S._boxId = null; const wi = rqsOf('idea').filter((r) => r.parent && r.parent === pid);
   return line('Running', 'run', run) + line('Open', 'open', open) + line('Done', 'done', done)
@@ -653,8 +653,12 @@ function workCard(w) {
     ${open ? '<div class="body" id="wb">Loading…</div>' : ''}</div>`;
 }
 // Works page: one click opens/closes the card, a double click opens that work's (or RQ/Op's) chat with its card open.
-function clickOne(f) { clearTimeout(S._clk); S._clk = setTimeout(f, 230); }
-function clickTwo(f) { clearTimeout(S._clk); window.getSelection && window.getSelection().removeAllRanges(); f(); }
+// Uses the click count of each click (not the dblclick event, which is lost if the first click redraws the card).
+function clk(e, one, two) {
+  clearTimeout(S._clk);
+  if (e.detail >= 2) { window.getSelection && window.getSelection().removeAllRanges(); S._clkTwo = Date.now(); return two(); }
+  S._clk = setTimeout(() => { if (Date.now() - (S._clkTwo || 0) > 600) one(); }, 320);
+}
 function chatWork(id) { S.open = id; S.openRq = null; setChat(`work:${S.proj}:${id}`); }
 function chatRq(id) { S.openRq = id; S.open = null; setChat(`rq:${S.proj}:${id}`); }
 function openWork(id) {
