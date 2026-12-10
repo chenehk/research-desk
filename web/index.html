@@ -502,9 +502,7 @@ function render() {
   setTimeout(syncURL, 0);
   if (S.page !== 'project') return renderAgentPage();
   const P = S.P;
-  $('#hdr').innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
-    <div><h1>${esc(P.title)}</h1><div class="hint">${esc(P.name)} · ${rqsOf('open').length} open RQs · ${rqsOf('concluded').length} concluded · ${opsAll().length} ops · ${activeWorks().length} active works</div></div></div>
-    <nav class="tabs">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${tabUnread(id) ? NEW : ''}</button>`).join('')}</nav>`;
+  $('#hdr').innerHTML = `<nav class="tabs" style="margin-top:0">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${tabUnread(id) ? NEW : ''}</button>`).join('')}</nav>`;
   if (['works', 'results', 'ideas'].includes(S.tab)) return renderWorks();
   if (S.tab === 'paper') return renderPaper();
   if (S.tab === 'log') return ($('#view').innerHTML = `<div class="content"><div class="card md" style="max-height:none;flex:1">${md(P.log || '(see log.md)', '')}</div></div>`, loadLog());
