@@ -70,6 +70,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, core.jobs_load())
             if p == "/api/approvals":
                 return self.send(200, core.approvals())
+            if p == "/api/kb":
+                return self.send(200, core.kb_load())
             if p == "/api/wip":
                 return self.send(200, core.wip())
             if p == "/api/unread":
@@ -127,6 +129,15 @@ class H(BaseHTTPRequestHandler):
                 if b.get("op") == "done":
                     return self.send(200, core.job_done(b["cluster"], b["id"], b.get("by", "")))
                 return self.send(200, core.job_add(b["cluster"], b["id"], b["work"], b.get("name", ""), b.get("report", ""), b.get("by", "")))
+            if p == "/api/kb":
+                op = b.get("op", "add")
+                if op == "add":
+                    return self.send(200, core.kb_add(b.get("topic", ""), b.get("text", ""), b.get("scope", "all"), b.get("from", "")))
+                if op == "update":
+                    return self.send(200, core.kb_update(b["id"], b.get("text"), b.get("topic"), b.get("scope"), b.get("from", "")))
+                if op == "delete":
+                    return self.send(200, core.kb_delete(b["id"]))
+                return self.send(400, {"error": "op is add, update or delete"})
             if p == "/api/wip":
                 return self.send(200, core.set_wip(b["key"], bool(b.get("on"))))
             if p == "/api/work_merge":

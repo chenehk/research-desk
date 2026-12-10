@@ -126,7 +126,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #D5D9DE;background:#fff;color:#2A3038;border-radius:7px;padding:5px 10px;font-size:12.5px;cursor:pointer;text-decoration:none}
 .btn:hover{background:#F4F5F7}.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .btn.go{background:#E5484D;border-color:#E5484D;color:#fff}.btn.go:hover{background:#D63B40}.btn.on{color:#9A5B00;border-color:#F2C46D;background:#FFF8E6}
-.jobsbox{max-height:55vh;overflow:auto}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}
+.jobsbox{max-height:55vh;overflow:auto}.kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}
 .wipeye{margin-right:4px;font-size:.95em}
 .cpanel{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.cpanel.alert{border-color:#F3B4B6;box-shadow:inset 3px 0 0 #E5484D}
 .cphead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
@@ -1175,6 +1175,25 @@ function renderComputeMech() {
   if (S.computeDoc === undefined) { S.computeDoc = null; api('/api/doc?name=compute').then((d) => { S.computeDoc = (d && d.text) || ''; if (S.page === 'compute' && $('#mech')) renderComputeMech(); }).catch(() => {}); }
   el.innerHTML = jobsCardHTML() + panels + `<article class="card md docmd" style="max-height:none;padding:18px 22px">${S.computeDoc === null ? '<div class="hint">Loading…</div>' : md(S.computeDoc || 'docs/COMPUTE.md is missing.', '')}</article>`;
 }
+function kbCardHTML(kb) {
+  // The shared knowledge base: every agent gets the entries in its scope. Agents add; you edit or delete here.
+  const open = !!(S.cOpen || {}).kb, topics = [...new Set(kb.map((e) => e.topic))].sort();
+  const who = (f) => String(f || '').replace(/^work:[^:]+:/, '').replace(/^rq:[^:]+:/, '').split(' ')[0];
+  const row = (e) => `<div class="kbrow"><span class="hint mono">${e.id}</span><span style="flex:1;min-width:0">${esc(e.text)}${e.scope && e.scope !== 'all' ? ` <span class="jtag">${esc(e.scope)}</span>` : ''}
+      <div class="hint" style="font-size:11px">${esc(who(e.from))} · ${esc((e.t || '').slice(0, 10))}${(e.history || []).length ? ` · <details style="display:inline"><summary style="display:inline;cursor:pointer">${e.history.length} earlier</summary>${e.history.map((h) => `<div>${esc(h.text)} <span class="hint">(${esc((h.t || '').slice(0, 10))})</span></div>`).join('')}</details>` : ''}</div></span>
+      <span style="display:flex;gap:2px;flex:none"><button class="ghost" title="Edit" onclick="kbEdit(${e.id})">✎</button><button class="ghost" title="Delete" onclick="kbDel(${e.id})">×</button></span></div>`;
+  return `<article class="card cpanel"><div class="cpsum" onclick="toggleKb()" role="button" aria-expanded="${open}"><div class="cphead"><div style="display:flex;align-items:center;gap:8px"><span class="caret">${open ? '▾' : '▸'}</span><b style="font-size:15px">Knowledge base</b><span class="hint">shared by all agents</span></div></div>
+    <div class="cpcounts"><span>${kb.length} entries · ${topics.map(esc).join(', ') || 'none yet'}</span></div></div>
+    ${open ? `<div class="hint">Agents add facts with <span class="mono">tools/kb.py</span> (workers via their outbox); each agent's instructions carry the entries in its scope (all, its project, its cluster). Private repo only.</div>
+      ${topics.map((tp) => `<div><div class="kv">${esc(tp)}</div>${kb.filter((e) => e.topic === tp).map(row).join('')}</div>`).join('')}` : ''}</article>`;
+}
+function toggleKb() { S.cOpen.kb = !S.cOpen.kb; localStorage.setItem('cOpen', JSON.stringify(S.cOpen)); renderBuilderMech(); }
+async function kbEdit(id) {
+  const kb = await api('/api/kb'), e = kb.find((x) => x.id === id); if (!e) return;
+  const text = prompt('Edit entry ' + id + ' (' + e.topic + ', ' + e.scope + ')', e.text); if (text === null || !text.trim() || text === e.text) return;
+  const r = await api('/api/kb', { op: 'update', id, text, from: 'user' }); if (r.error) alert(r.error); renderBuilderMech();
+}
+async function kbDel(id) { if (!confirm('Delete knowledge entry ' + id + '?')) return; const r = await api('/api/kb', { op: 'delete', id }); if (r.error) alert(r.error); renderBuilderMech(); }
 async function renderBuilderMech() {
   const syncCell = (r) => {
     if (r.name === 'app') return '<span class="hint">by hand</span>';
@@ -1184,12 +1203,12 @@ async function renderBuilderMech() {
   };
   const el = $('#mech'); if (!el) return;
   if (!el.innerHTML.trim()) el.innerHTML = '<div class="hint">Loading…</div>';
-  const [d, repos] = await Promise.all([api('/api/doc?name=structure'), api('/api/repos')]);
+  const [d, repos, kb] = await Promise.all([api('/api/doc?name=structure'), api('/api/repos'), api('/api/kb').catch(() => [])]);
   if (!$('#mech') || S.page !== 'builder') return;
   const rt = `<article class="card" style="padding:14px 16px"><div class="kv">Local git repos, now</div><table class="tbl jobs"><tr><th>repo</th><th>branch</th><th>last commit</th><th>uncommitted</th><th>remote</th><th>last sync</th></tr>
     ${repos.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="hint mono">${esc(r.name === 'app' ? '~/Projects/research-desk' : 'projects/' + r.name)}</div></td>${r.git ? `<td class="mono">${esc(r.branch)}</td><td>${esc(r.last || 'no commits yet')}</td><td>${r.dirty ? r.dirty + ' files' : '—'}</td><td class="mono">${esc(r.remote || 'none')}</td><td>${syncCell(r)}</td>` : '<td colspan="5" class="hint">not a git repo</td>'}</tr>`).join('')}</table></article>`;
   const top = el.scrollTop;
-  el.innerHTML = rt + `<article class="card md docmd" style="max-height:none;padding:18px 22px">${md(d.text || 'docs/STRUCTURE.md is missing.', '')}</article>`;
+  el.innerHTML = kbCardHTML(Array.isArray(kb) ? kb : []) + rt + `<article class="card md docmd" style="max-height:none;padding:18px 22px">${md(d.text || 'docs/STRUCTURE.md is missing.', '')}</article>`;
   el.scrollTop = top;
 }
 

@@ -1179,7 +1179,7 @@ def agent_spec(key):
         proj = rest[0]
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": "orchestrator",
                 "prompt": role_prompt("orchestrator", project=proj, app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*)"}
     if kind == "rq":
         proj, rid = rest
         r = rq_get(proj, rid) or {}
@@ -1189,7 +1189,7 @@ def agent_spec(key):
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": role,
                 "prompt": role_prompt(role, project=proj, rq=rid, question=r.get("question", ""), app=APP) + peer_note(),
                 "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(ls:*),"
-                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*)"}
+                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*)"}
     if kind == "work":
         proj, wid = rest
         w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
@@ -1212,11 +1212,124 @@ def agent_spec(key):
                 "tools": "Bash,Read,Edit,Write,Glob,Grep"}
     if kind == "compute":
         return {"where": "local", "cwd": APP, "role": "compute", "prompt": role_prompt("compute", app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*)"}
     if kind == "builder":
         return {"where": "local", "cwd": APP, "role": "builder", "prompt": role_prompt("builder", app=APP) + peer_note(),
                 "tools": "Read,Grep,Glob,Edit,Write,Bash"}
     raise ValueError(key)
+
+
+# ---------------------------------------------------------------- shared knowledge base
+#
+# knowledge/kb.json (app repo, private only): short facts every agent may need, each with a topic, a scope
+# (all | project:<p> | cluster:<c>), who added it and when, and the wordings it replaced. Agents add directly
+# (tools/kb.py; workers via their outbox, to "kb"); the user prunes on the Builder page. Each agent's
+# instructions get the entries in its scope.
+
+KB = os.path.join(APP, "knowledge", "kb.json")
+KB_CAP = 7000  # characters of full entries in one prompt; past that, only the start of the rest
+
+
+def kb_load():
+    return rjson(KB, []) or []
+
+
+def _kb_save(es):
+    os.makedirs(os.path.dirname(KB), exist_ok=True)
+    wjson(KB, es)
+
+
+def kb_add(topic, text, scope="all", frm=""):
+    topic, text, scope = (topic or "general").strip().lower(), (text or "").strip(), (scope or "all").strip()
+    if not text:
+        raise ValueError("empty fact")
+    if scope != "all" and not re.match(r"^(project|cluster):[\w.-]+$", scope):
+        raise ValueError("scope is all, project:<name> or cluster:<id>")
+    with _lock:
+        es = kb_load()
+        norm = " ".join(text.lower().split())
+        dup = next((e for e in es if " ".join(e["text"].lower().split()) == norm and e["scope"] == scope), None)
+        if dup:
+            return {**dup, "duplicate": True}
+        n = max([int(e["id"]) for e in es] or [0]) + 1
+        e = {"id": n, "topic": topic, "text": text, "scope": scope, "from": frm, "t": now()}
+        es.append(e)
+        _kb_save(es)
+    return e
+
+
+def kb_update(eid, text=None, topic=None, scope=None, frm=""):
+    with _lock:
+        es = kb_load()
+        e = next((x for x in es if str(x["id"]) == str(eid)), None)
+        if not e:
+            raise ValueError(f"no entry {eid}")
+        if text and text.strip() != e["text"]:
+            e.setdefault("history", []).append({"text": e["text"], "from": e.get("from", ""), "t": e.get("t", "")})
+            e.update(text=text.strip(), t=now())
+            if frm:
+                e["from"] = frm
+        if topic:
+            e["topic"] = topic.strip().lower()
+        if scope:
+            e["scope"] = scope.strip()
+        _kb_save(es)
+    return e
+
+
+def kb_delete(eid):
+    with _lock:
+        es = kb_load()
+        keep = [x for x in es if str(x["id"]) != str(eid)]
+        if len(keep) == len(es):
+            raise ValueError(f"no entry {eid}")
+        _kb_save(keep)
+    return {"deleted": eid}
+
+
+def _kb_scopes(key):
+    p = key.split(":")
+    sc = {"all"}
+    if p[0] in ("orch", "rq", "work") and len(p) > 1:
+        sc.add("project:" + p[1])
+    if p[0] == "work" and len(p) > 2:
+        a = (rjson(os.path.join(PROJECTS, p[1], "works", p[2], "work.json"), {}) or {}).get("agent") or {}
+        if a.get("where"):
+            sc.add("cluster:" + a["where"])
+    if p[0] in ("compute", "builder"):
+        sc |= {"cluster:" + c for c in clusters_cfg()}
+    if p[0] == "builder":
+        sc |= {"project:" + x["name"] for x in list_projects()}
+    return sc
+
+
+def kb_note(key):
+    """The knowledge-base section of an agent's instructions: the entries in its scope, grouped by topic."""
+    sc = _kb_scopes(key)
+    es = [e for e in kb_load() if e.get("scope", "all") in sc]
+    if key.startswith("work:"):
+        how = ('a line `{"to": "kb", "topic": "<topic>", "scope": "all|project:<p>|cluster:<c>", "text": "..."}` '
+               "in your outbox.jsonl")
+    else:
+        how = (f'`python3 {APP}/tools/kb.py add <topic> "<fact>" [--scope project:<p>|cluster:<c>]`; when an entry is '
+               f'wrong or outdated, `kb.py update <id> "<new text>"`')
+    head = ("\n\n## Shared knowledge base\nFacts all agents share (knowledge/kb.json; the user prunes it). Trust them over "
+            "your memory. When you learn something another agent would need (a path, a cluster quirk, a convention, a "
+            "pitfall), add it in one or two lines with " + how +
+            ". Not for results or opinions (those go in reports and insights), never secrets.")
+    if not es:
+        return head + "\n(No entries yet.)"
+    out, used = [], 0
+    for topic in sorted({e["topic"] for e in es}):
+        out.append(f"\n**{topic}**")
+        for e in [x for x in es if x["topic"] == topic]:
+            tag = "" if e.get("scope", "all") == "all" else f" ({e['scope']})"
+            line = f"- [{e['id']}]{tag} {e['text']}"
+            if used + len(line) > KB_CAP:
+                line = f"- [{e['id']}]{tag} {e['text'].splitlines()[0][:90]}... (full: `kb.py show {e['id']}`)"
+            used += len(line)
+            out.append(line)
+    return head + "\n".join(out)
 
 
 def _with_naming(spec_fn):
@@ -1224,7 +1337,7 @@ def _with_naming(spec_fn):
         spec = spec_fn(key)
         parts = key.split(":")
         proj = parts[1] if parts[0] in ("orch", "rq", "work") and len(parts) > 1 else None
-        spec["prompt"] = spec["prompt"] + naming_note(proj)
+        spec["prompt"] = spec["prompt"] + naming_note(proj) + kb_note(key)
         return spec
     return inner
 
@@ -1310,6 +1423,14 @@ def deliver_outbox(key, spec, depth=0):
             continue
         to, text, fyi = str(m.get("to") or "").strip(), str(m.get("text") or "").strip(), bool(m.get("fyi"))
         if not text:
+            continue
+        if to == "kb":
+            try:
+                e = kb_add(m.get("topic", "general"), text, m.get("scope", "all"), frm=key)
+                note = " (already there)" if e.get("duplicate") else ""
+                chat_append(key, {"t": now(), "role": "system", "text": f"→ knowledge base{note}: [{e['id']}] {text[:200]}"})
+            except ValueError as ex:
+                chat_append(key, {"t": now(), "role": "system", "text": f"(knowledge base entry not added: {ex})"})
             continue
         if to in ("orchestrator", "orch", ""):
             to = proj
