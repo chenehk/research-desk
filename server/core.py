@@ -304,7 +304,8 @@ def jobs_view():
                 continue
             if e.get("t", "") >= since and e.get("job"):
                 ended.append({"t": e["t"], "cluster": e.get("cluster"), "id": str(e["job"]), "name": e.get("name", ""),
-                              "sacct": e.get("sacct", ""), "short": short.get((e.get("project"), e.get("work")), "")})
+                              "sacct": e.get("sacct", ""), "short": short.get((e.get("project"), e.get("work")), ""),
+                              "project": e.get("project", ""), "work": e.get("work", "")})
     return {"registered": reg, "ended": ended}
 
 

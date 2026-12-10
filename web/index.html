@@ -1041,12 +1041,19 @@ function gpuqHTML(q, sq) {
 S.cOpen = JSON.parse(localStorage.getItem('cOpen') || '{}');
 function toggleCluster(id) { S.cOpen[id] = !S.cOpen[id]; localStorage.setItem('cOpen', JSON.stringify(S.cOpen)); const m = $('#mech'), top = m.scrollTop; renderComputeMech(); m.scrollTop = top; }
 const JOB_BAD = /^(FAILED|TIMEOUT|OUT_OF_MEMORY|OOM|NODE_FAIL|BOOT_FAIL|DEADLINE)/;
+function openWorkAt(proj, wid) {
+  // From the Compute page: the work's project page, Works tab, that work's card open (like clicking it in Works).
+  S.page = 'project'; localStorage.setItem('page', 'project'); S.proj = proj; S.tab = 'works'; S.open = wid; S.openRq = null; S.works = {}; S.items = {};
+  S.chatKey = lastChat(proj);
+  loadProject().then(() => { renderSide(); setTimeout(() => { const el = (document.querySelector('#wb') || {}).parentNode; if (el) el.scrollIntoView({ block: 'start' }); }, 300); });
+}
 function jobsCardHTML() {
   // All of the user's jobs across clusters (polled squeue), arrays grouped under the base id, plus the last 24 h
   // of ended jobs (sacct, from the app's events). Work = short name when registered with tools/job.py.
   if (!S.jv || Date.now() - (S.jvT || 0) > 60000) { S.jvT = Date.now(); api('/api/jobs_view').then((v) => { S.jv = v; if (S.page === 'compute' && $('#mech')) { const m = $('#mech'), top = m.scrollTop; renderComputeMech(); m.scrollTop = top; } }).catch(() => {}); }
   const jv = S.jv || { registered: [], ended: [] };
-  const work = (cid, base) => { const r = jv.registered.find((j) => j.cluster === cid && j.id === base); return r && r.short ? r.short : ''; };
+  const work = (cid, base) => jv.registered.find((j) => j.cluster === cid && j.id === base && j.short) || null;
+  const wlink = (r) => r && r.short && r.project && r.work ? `<a href="#" title="Open ${esc(r.project)} · ${esc(r.short)}" onclick="openWorkAt('${esc(r.project)}','${esc(r.work)}');return false">${esc(r.short)}</a>` : r && r.short ? esc(r.short) : '<span class="hint">—</span>';
   const tag = (n) => isGpuqJob(n) || /^gpuq-/.test(n || '') ? 'hold' : n === 'desk-gateway' ? 'session' : '';
   const live = [];
   Object.entries(S.cfg).forEach(([cid, c]) => {
@@ -1075,9 +1082,9 @@ function jobsCardHTML() {
   const sum = [`${n('running')} running`, `${n('pending')} pending`, n('held') ? `${n('held')} held` : '', ended.length ? `${ended.length} ended (24 h)` : ''].filter(Boolean).join(' · ')
     + (nbad ? ` · <span class="jbad">${nbad} failed</span>` : '');
   const tagHTML = (t) => t ? ` <span class="jtag ${t}">${t}</span>` : '';
-  const row = (j) => `<tr class="${j.stale ? 'jdim' : ''}"><td>${esc(j.cid)}</td><td class="mono">${j.idTxt}</td><td class="mono wrap">${esc(j.name)}${tagHTML(j.tag)}</td><td>${j.work ? esc(j.work) : '<span class="hint">—</span>'}</td>
+  const row = (j) => `<tr class="${j.stale ? 'jdim' : ''}"><td>${esc(j.cid)}</td><td class="mono">${j.idTxt}</td><td class="mono wrap">${esc(j.name)}${tagHTML(j.tag)}</td><td>${wlink(j.work)}</td>
     <td><b>${j.state}</b>${j.reason ? ` <span class="hint">${esc(j.reason)}</span>` : ''}</td><td class="mono">${esc(j.gres)}</td><td class="mono">${esc(j.time)}</td><td class="mono wrap">${esc(j.where)}</td></tr>`;
-  const erow = (e) => { const s = (e.sacct || '').split(/[ |]/)[0]; return `<tr class="jdim"><td>${esc(e.cluster || '')}</td><td class="mono">${esc(e.id)}</td><td class="mono wrap">${esc((e.name || '').slice(0, 60))}${tagHTML(tag(e.name))}</td><td>${e.short ? esc(e.short) : '<span class="hint">—</span>'}</td>
+  const erow = (e) => { const s = (e.sacct || '').split(/[ |]/)[0]; return `<tr class="jdim"><td>${esc(e.cluster || '')}</td><td class="mono">${esc(e.id)}</td><td class="mono wrap">${esc((e.name || '').slice(0, 60))}${tagHTML(tag(e.name))}</td><td>${wlink(e)}</td>
     <td><b class="${JOB_BAD.test(s) ? 'jbad' : ''}">${esc(s.toLowerCase() || 'ended')}</b> <span class="hint">${esc((e.sacct || '').replace(/^\S+\s*/, ''))}</span></td><td></td><td class="mono">${esc(e.t.slice(11, 16))}</td><td></td></tr>`; };
   return `<article class="card cpanel">
     <div class="cpsum" onclick="toggleCluster('jobs')" role="button" aria-expanded="${open}"><div class="cphead"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="caret">${open ? '▾' : '▸'}</span><b style="font-size:15px">Jobs</b><span class="hint">all clusters</span></div></div>
