@@ -846,7 +846,7 @@ function chatHeadIcons(key) {
   const mine = key.startsWith('orch:') ? null : g(key);
   const hidden = tabs.filter((k) => k !== key && (key.startsWith('orch:') || g(k) !== mine) && (S.unread || {})[k]).length || (!key.startsWith('orch:') && (S.unread || {})['orch:' + S.proj]);
   const on = !!(S.wip || {})[key];
-  const wipb = key.startsWith('orch:') ? '' : `<button class="wipbtn ${on ? 'on' : ''}" title="${on ? 'Watching (work in progress): click to clear' : 'Watch: mark as work in progress (🎯 on the Works page)'}" aria-label="Watch" aria-pressed="${on}" onclick="toggleWip('${key}')"><svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></button>`;
+  const wipb = key.startsWith('orch:') ? '' : `<button class="wipbtn ${on ? 'on' : ''}" title="${on ? 'Watching (work in progress): click to clear' : 'Watch: mark as work in progress (🔥 on the Works page)'}" aria-label="Watch" aria-pressed="${on}" onclick="toggleWip('${key}')"><svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></button>`;
   const card = key.startsWith('orch:') ? '' : `<button title="Show its card on the left" aria-label="Show card" onclick="showCard('${key}')"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 6.5h6M5 9.5h4"/></svg></button>`;
   const all = `<button title="${S.tabsOpen ? 'Show only this chat line' : 'Show all open chats'}" aria-label="All chats" onclick="S.tabsOpen=!S.tabsOpen;rerenderChats()" style="position:relative"><svg viewBox="0 0 16 16"><path d="${S.tabsOpen ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}"/></svg>${!S.tabsOpen && hidden ? '<span class="newdot" style="position:absolute;top:1px;right:1px;margin:0"></span>' : ''}</button>`;
   return wipb + card + all;
@@ -855,7 +855,7 @@ async function toggleWip(key) {
   const on = !(S.wip || {})[key];
   S.wip = await api('/api/wip', { key, on }); rerenderChats(); if (S.page === 'project' && ['works', 'results'].includes(S.tab)) renderWorks();
 }
-const WIP_TAG = '<span class="wipeye" title="You marked this work in progress">🎯</span>';
+const WIP_TAG = '<span class="wipeye" title="You marked this work in progress">🔥</span>';
 function chatLabel(k) {
   const p = k.split(':');
   if (p[0] === 'orch') return 'Orchestrator';

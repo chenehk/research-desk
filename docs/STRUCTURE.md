@@ -61,7 +61,7 @@ Page tabs:
 
 Chat header: the current chat's line (its RQ/Op + open workers, or the orchestrator), then icons
 `👁 watch · ▭ card · ⌄ all chats · A− A+ · focus`
-- **👁 watch** marks the work / RQ / Op as work in progress: 🎯 before its name on the Works page (`local/wip.json`).
+- **👁 watch** marks the work / RQ / Op as work in progress: 🔥 before its name on the Works page (`local/wip.json`).
 - **card** opens that RQ/Op or work card on the left. **⌄** unfolds every line of open chats
   (orchestrator · one row per RQ/Op with its workers); a dot on it = unread in a hidden line.
 
