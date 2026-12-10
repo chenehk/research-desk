@@ -578,6 +578,24 @@ def unread():
     return rjson(UNREAD, {}) or {}
 
 
+WIP = os.path.join(LOCAL, "wip.json")  # chat keys the user marked "work in progress" (shown on the Works page)
+
+
+def wip():
+    return rjson(WIP, {}) or {}
+
+
+def set_wip(key, on):
+    with _lock:
+        w = wip()
+        if on:
+            w[key] = now()
+        else:
+            w.pop(key, None)
+        wjson(WIP, w)
+    return w
+
+
 VIEWING = {}  # chat key -> time the page last said it was on screen
 
 
