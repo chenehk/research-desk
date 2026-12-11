@@ -931,8 +931,11 @@ function closeTab(k, ev) {
   ev.stopPropagation(); const p = k.split(':');
   const drop = p[0] === 'rq' ? new Set([k, ...chatTabs().filter((x) => x.startsWith('work:') && (rqOfWork(x.split(':')[2]) || {}).id === p[2])]) : new Set([k]);
   S.tabs[S.proj] = chatTabs().filter((x) => !drop.has(x)); saveTabs();
-  if (drop.has(S.chatKey)) { setChat('orch:' + S.proj); return; }
-  if (S.chatKey === k) setChat('orch:' + S.proj); else renderWorks();
+  // Closing the chat you're in: a worker goes back to its RQ/Op chat (same line); an RQ/Op line goes to the orchestrator.
+  const up = p[0] === 'work' ? rqOfWork(p[2]) : null;
+  const next = up && up.status !== 'idea' ? `rq:${S.proj}:${up.id}` : 'orch:' + S.proj;
+  if (drop.has(S.chatKey)) { setChat(next); return; }
+  renderWorks();
 }
 function chatPills(key) {
   // Row 1: the orchestrator. Then one row per RQ/Op that has open chats: its own chat first (RQ blue, Op teal),
