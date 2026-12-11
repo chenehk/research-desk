@@ -310,10 +310,12 @@ def _array_progress(host, jobs):
 
 def jobs_view():
     """Compute page Jobs card: registered jobs (with the work's short name) and jobs that ended in the last 24 h."""
-    short = {}
+    short, doing = {}, {}
     for p in list_projects():
         for w in load_works(p["name"]):
             short[(p["name"], w["id"])] = w.get("short") or w.get("title") or w["id"]
+            if w.get("doing"):
+                doing[f"{p['name']}/{w['id']}"] = w["doing"]
     reg = [{**j, "short": short.get((j.get("project"), j.get("work")), "")} for j in jobs_load()]
     since = datetime.fromtimestamp(time.time() - 86400).isoformat(timespec="seconds")
     ended = []
@@ -327,7 +329,7 @@ def jobs_view():
                 ended.append({"t": e["t"], "cluster": e.get("cluster"), "id": str(e["job"]), "name": e.get("name", ""),
                               "sacct": e.get("sacct", ""), "short": short.get((e.get("project"), e.get("work")), ""),
                               "project": e.get("project", ""), "work": e.get("work", "")})
-    return {"registered": reg, "ended": ended, "works": {f"{p}/{w}": s for (p, w), s in short.items()}}
+    return {"registered": reg, "ended": ended, "works": {f"{p}/{w}": s for (p, w), s in short.items()}, "doing": doing}
 
 
 def poll_all():
@@ -850,7 +852,7 @@ def project_detail(proj):
         res = rjson(os.path.join(d, "results.json"), {}) or {}
         nfig = len([f for f in os.listdir(os.path.join(d, "figs")) if f.endswith(".png")]) if os.path.isdir(os.path.join(d, "figs")) else 0
         w = {**w, "jobs": _work_jobs(proj, w["id"], w.get("jobs"))}
-        works.append({k: w.get(k) for k in ("id", "title", "question", "status", "section", "kind", "workspace", "code", "jobs", "claims", "agent", "conclusion", "short", "merged_into")}
+        works.append({k: w.get(k) for k in ("id", "title", "question", "status", "section", "kind", "workspace", "code", "jobs", "claims", "agent", "conclusion", "short", "merged_into", "doing", "summary")}
                      | {"n_tables": len(res.get("tables") or {}), "n_figs": nfig})
     paper = open(os.path.join(base, "paper.md")).read() if os.path.exists(os.path.join(base, "paper.md")) else ""
     ideas = open(os.path.join(base, "ideas.md")).read() if os.path.exists(os.path.join(base, "ideas.md")) else ""
@@ -1081,7 +1083,7 @@ def refresh_work(proj, wid):
     return r.returncode == 0
 
 
-WORKER_FIELDS = ("status", "short", "summary", "jobs", "code", "next", "pr", "plan")
+WORKER_FIELDS = ("status", "short", "summary", "jobs", "code", "next", "pr", "plan", "doing")
 PLAN_REQUIRED = ("goal", "data", "code", "cluster", "cost")
 
 

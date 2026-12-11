@@ -141,6 +141,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .lightbox{position:fixed;inset:0;z-index:100;background:rgba(15,18,22,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:3vh 3vw}
 .lightbox figure{margin:0;max-width:94vw;max-height:94vh;display:flex;flex-direction:column;align-items:center;gap:10px}.lightbox img{max-width:94vw;max-height:84vh;object-fit:contain;background:#fff;border-radius:6px}
 .lightbox figcaption{color:#F3F4F6;font-size:14px;max-width:80ch;text-align:center}
+.runnow{background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:6px 10px;margin:6px 0 4px;font-size:13px}.runnow ul{margin:0;padding-left:18px}.runnow li{margin:1px 0}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -677,6 +678,7 @@ function renderWorks() {
   const loose = S.P.works.filter((w) => !rqOfWork(w.id) && w.status !== 'merged');
   const box = (r) => (r.type === 'op' ? opCard(r, 'works') : rqCard(r, 'works'));
   splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Works</h2><span class="hint">click: card · double-click: its chat</span></div>
+    ${runningNowHTML()}
     ${rqsLive.length ? `<div class="sec">Research questions</div>${rqsLive.map(box).join('')}` : ''}
     ${opsLive.length ? `<div class="sec">Ops <span class="hint">artifacts RQ works consume</span></div>${opsLive.map(box).join('')}` : ''}
     ${loose.length ? `<details ${S.open && loose.some((w) => w.id === S.open) ? 'open' : ''}><summary class="sec" style="cursor:pointer">Not in an RQ or Op (${loose.length}) <span class="hint">attach each from its card</span></summary>${worksList(loose)}</details>` : ''}
@@ -686,6 +688,14 @@ const SIGNALS = [
   [(w) => (S.unread || {})['work:' + S.proj + ':' + w.id], '#F59E0B', 'New reply'],
 ];
 function workDots(w) { return SIGNALS.filter(([f]) => f(w)).map(([, c, l]) => `<span class="sdot" style="background:${c}" title="${l}"></span>`).join(''); }
+function runningNowHTML() {
+  // What is running right now: one bullet per work with a job in a queue, in the worker's own words ("doing").
+  const ws = (S.P.works || []).filter((w) => (w.jobs || []).some(JOB_LIVE));
+  if (!ws.length) return '';
+  const where = (w) => { const js = (w.jobs || []).filter(JOB_LIVE), cl = [...new Set(js.map((j) => (S.cfg[j.cluster || 'delta'] || {}).name || j.cluster))];
+    return `${js.length} job${js.length > 1 ? 's' : ''} · ${cl.join(', ')}`; };
+  return `<div class="runnow"><div class="sec" style="margin:0 0 2px">Running now</div><ul>${ws.map((w) => `<li><a href="#" class="wlink" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>: ${esc(w.doing || w.summary || 'jobs running')} <span class="hint">(${esc(where(w))})</span></li>`).join('')}</ul></div>`;
+}
 function worksList(ws) {
   // Plain text, three lines: Running (a job in the queue), Open (not done, no job in the queue), Done.
   // Each name opens the work card (shown below).
@@ -1236,7 +1246,8 @@ function jobsCardHTML() {
   if (!S.jv || Date.now() - (S.jvT || 0) > 60000) { S.jvT = Date.now(); api('/api/jobs_view').then((v) => { S.jv = v; if (S.page === 'compute' && $('#mech')) { const m = $('#mech'), top = m.scrollTop; renderComputeMech(); m.scrollTop = top; } }).catch(() => {}); }
   const jv = S.jv || { registered: [], ended: [] };
   const work = (cid, base) => jv.registered.find((j) => j.cluster === cid && j.id === base && j.short) || null;
-  const wlink = (r) => r && r.short && r.project && r.work ? `<a href="#" title="Open ${esc(r.project)} · ${esc(r.short)}" onclick="openWorkAt('${esc(r.project)}','${esc(r.work)}');return false">${esc(r.short)}</a>` : r && r.short ? esc(r.short) : '<span class="hint">—</span>';
+  const doing = (p, w) => { const d = (jv.doing || {})[p + '/' + w]; return d ? `<div class="hint" style="font-size:11.5px">${esc(d)}</div>` : ''; };
+  const wlink = (r) => r && r.short && r.project && r.work ? `<a href="#" title="Open ${esc(r.project)} · ${esc(r.short)}" onclick="openWorkAt('${esc(r.project)}','${esc(r.work)}');return false">${esc(r.short)}</a>${doing(r.project, r.work)}` : r && r.short ? esc(r.short) : '<span class="hint">—</span>';
   const tag = (n) => isGpuqJob(n) || /^gpuq-/.test(n || '') ? 'hold' : n === 'desk-gateway' ? 'session' : '';
   const live = [];
   Object.entries(S.cfg).forEach(([cid, c]) => {
@@ -1299,7 +1310,7 @@ function jobsCardHTML() {
   const gqJob = (e) => {
     const [proj, wid] = String(e.work || '').split('/'), short = (jv.works || {})[e.work];
     const lab = esc(String(e.label || e.name || '').replace(/^(e|exp)-?\d+-/i, ''));
-    return short ? `<a href="#" onclick="openWorkAt('${esc(proj)}','${esc(wid)}');return false">${esc(short)}</a> · <span class="mono">${lab}</span>` : `<span class="mono">${esc(e.label || e.name || '')}</span>`;
+    return short ? `<a href="#" onclick="openWorkAt('${esc(proj)}','${esc(wid)}');return false">${esc(short)}</a> · <span class="mono">${lab}</span>${(jv.doing || {})[e.work] ? `<div class="hint" style="font-size:11.5px">${esc(jv.doing[e.work])}</div>` : ''}` : `<span class="mono">${esc(e.label || e.name || '')}</span>`;
   };
   const gqState = (e) => {
     if (e.state === 'pending') return '<b>pending</b>';

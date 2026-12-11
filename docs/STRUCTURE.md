@@ -56,7 +56,9 @@ project (owsm_v5)
 ```
 
 Page tabs:
-- **Works** (click a name: its card · double-click: its chat only): every RQ/Op with its work names on three lines: "● Running" (a job in the queue),
+- **Works**: a green **Running now** list on top (each work with a queued/running job: its `doing` phrase,
+  e.g. "cache building", + job count and cluster; the Compute page labels jobs with the same phrase).
+  Below (click a name: its card · double-click: its chat only): every RQ/Op with its work names on three lines: "● Running" (a job in the queue),
   "◐ Open" (not done, no job in the queue), "✓ Done".
 - **Results**: concluded RQs and done Ops only.
 - **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.
@@ -118,7 +120,7 @@ Never by hand, never in `papers/…/explorations/`.
     ├── report.md     rounds: ## Round N (0 = imported)
     ├── results.json  tables, metrics, summary
     │                 {answer, setup, key} or artifact
-    ├── status.json   worker state → merged into work.json
+    ├── status.json   worker state → merged into work.json (incl. doing: what its jobs do now)
     ├── scripts/      the work's own code (only its worker edits it;
     │                 others read it at a commit, or it becomes an Op)
     ├── figs/ tables/
