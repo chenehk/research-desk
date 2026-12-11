@@ -126,7 +126,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #D5D9DE;background:#fff;color:#2A3038;border-radius:7px;padding:5px 10px;font-size:12.5px;cursor:pointer;text-decoration:none}
 .btn:hover{background:#F4F5F7}.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .btn.go{background:#E5484D;border-color:#E5484D;color:#fff}.btn.go:hover{background:#D63B40}.btn.on{color:#9A5B00;border-color:#F2C46D;background:#FFF8E6}
-.jobsbox{max-height:55vh;overflow:auto}.kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}
+.jobsbox{max-height:55vh;overflow:auto}.kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
 .cpanel{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.cpanel.alert{border-color:#F3B4B6;box-shadow:inset 3px 0 0 #E5484D}
 .cphead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
@@ -342,7 +342,7 @@ async function decideAppr(id, decision) {
 async function loadUnread(u) {
   // Replies from automatic turns (a job ended): banner + browser notification + tab title, until opened.
   u = u || await api('/api/unread');
-  api('/api/wip').then((w) => { const ch = JSON.stringify(w) !== JSON.stringify(S.wip || {}); S.wip = w || {}; if (ch && S.page === 'project' && S.P && $('#view') && ['works', 'results'].includes(S.tab)) { renderWorks(); rerenderChats(); } }).catch(() => {});
+  Promise.all([api('/api/wip'), api('/api/wip?kind=hand')]).then(([w, h]) => { const ch = JSON.stringify([w, h]) !== JSON.stringify([S.wip || {}, S.hand || {}]); S.wip = w || {}; S.hand = h || {}; if (ch && S.page === 'project' && S.P && $('#view') && ['works', 'results'].includes(S.tab)) { renderWorks(); rerenderChats(); } }).catch(() => {});
   for (const k of Object.keys(u)) if (chatVisible(k)) { delete u[k]; refreshChat(k); }  // on screen: read now (the fetch clears it on the server)
   const before = S.unread, fresh = before ? Object.keys(u).filter((k) => !before[k]) : [];
   const same = before && Object.keys(u).sort().join() === Object.keys(before).sort().join(); S.unread = u;
@@ -556,7 +556,7 @@ function opCard(r, mode) {
 function plainBox(r, kind, sub, body, ws) {
   S._boxId = r.id;
   const open = S.openRq === r.id;
-  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="clk(event, () => openRq('${r.id}'), () => chatRq('${r.id}'))" role="button" aria-expanded="${open}">${(S.wip || {})[`rq:${S.proj}:${r.id}`] ? WIP_TAG : ''}${esc(itemName(r))}${(S.unread || {})[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => (S.unread || {})[`work:${S.proj}:${w}`]) ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
+  return `<div class="plaingrp ${kind} ${open ? 'open' : ''}"><div class="plainhead" onclick="clk(event, () => openRq('${r.id}'), () => chatRq('${r.id}'))" role="button" aria-expanded="${open}">${marks(`rq:${S.proj}:${r.id}`)}${esc(itemName(r))}${(S.unread || {})[`rq:${S.proj}:${r.id}`] || (r.works || []).some((w) => (S.unread || {})[`work:${S.proj}:${w}`]) ? NEW : ''}${r.draft ? ' <span class="pdraft">draft conclusion waiting</span>' : ''}${open && r.title ? `<div class="hint" style="font-size:12px;font-weight:400">${esc(r.question)}</div>` : ''}</div>${sub}${body}<div class="grpworks">${worksList(ws)}</div></div>`;
 }
 function rqsOf(st) { return (S.P.rqs || []).filter((r) => r.status === st); }
 function rqOfWork(id) { return (S.P.rqs || []).find((r) => (r.works || []).includes(id)); }
@@ -611,7 +611,7 @@ function worksList(ws) {
   // Each name opens the work card (shown below).
   const live = (w) => (w.jobs || []).some(JOB_LIVE);
   const run = ws.filter((w) => !WORK_DONE(w) && live(w)), open = ws.filter((w) => !WORK_DONE(w) && !live(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
-  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="clk(event, () => openWork('${w.id}'), () => chatWork('${w.id}'));return false">${(S.wip || {})[`work:${S.proj}:${w.id}`] ? WIP_TAG : ''}${esc(workName(w))}</a>${workDots(w)}`;
+  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="clk(event, () => openWork('${w.id}'), () => chatWork('${w.id}'));return false">${marks(`work:${S.proj}:${w.id}`)}${esc(workName(w))}</a>${workDots(w)}`;
   const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${{ run: '●', open: '◐', done: '✓' }[cls]} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
   const pid = S._boxId; S._boxId = null; const wi = rqsOf('idea').filter((r) => r.parent && r.parent === pid);
   return line('Running', 'run', run) + line('Open', 'open', open) + line('Done', 'done', done)
@@ -847,15 +847,19 @@ function chatHeadIcons(key) {
   const hidden = tabs.filter((k) => k !== key && (key.startsWith('orch:') || g(k) !== mine) && (S.unread || {})[k]).length || (!key.startsWith('orch:') && (S.unread || {})['orch:' + S.proj]);
   const on = !!(S.wip || {})[key];
   const wipb = key.startsWith('orch:') ? '' : `<button class="wipbtn ${on ? 'on' : ''}" title="${on ? 'Watching (work in progress): click to clear' : 'Watch: mark as work in progress (🔥 on the Works page)'}" aria-label="Watch" aria-pressed="${on}" onclick="toggleWip('${key}')"><svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></button>`;
+  const hon = !!(S.hand || {})[key];
+  const handb = key.startsWith('orch:') ? '' : `<button class="wipbtn handbtn ${hon ? 'on' : ''}" title="${hon ? 'Marked to come back to: click to clear' : 'Mark: I was doing this and need to come back (✋ on the Works page)'}" aria-label="Come back to this" aria-pressed="${hon}" onclick="toggleWip('${key}','hand')"><svg viewBox="0 0 16 16"><path d="M5.5 8.5V3.2a.9.9 0 0 1 1.8 0V7.5M7.3 7V2.4a.9.9 0 0 1 1.8 0V7M9.1 7V3a.9.9 0 0 1 1.8 0v4.5M10.9 7.5V5a.9.9 0 0 1 1.8 0v4.3c0 2.6-1.8 4.7-4.4 4.7-1.6 0-2.7-.7-3.6-2L3 9.4a.9.9 0 0 1 1.4-1.1l1.1 1.2"/></svg></button>`;
   const card = key.startsWith('orch:') ? '' : `<button title="Show its card on the left" aria-label="Show card" onclick="showCard('${key}')"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 6.5h6M5 9.5h4"/></svg></button>`;
   const all = `<button title="${S.tabsOpen ? 'Show only this chat line' : 'Show all open chats'}" aria-label="All chats" onclick="S.tabsOpen=!S.tabsOpen;rerenderChats()" style="position:relative"><svg viewBox="0 0 16 16"><path d="${S.tabsOpen ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}"/></svg>${!S.tabsOpen && hidden ? '<span class="newdot" style="position:absolute;top:1px;right:1px;margin:0"></span>' : ''}</button>`;
-  return wipb + card + all;
+  return wipb + handb + card + all;
 }
-async function toggleWip(key) {
-  const on = !(S.wip || {})[key];
-  S.wip = await api('/api/wip', { key, on }); rerenderChats(); if (S.page === 'project' && ['works', 'results'].includes(S.tab)) renderWorks();
+async function toggleWip(key, kind = 'wip') {
+  const store = kind === 'hand' ? 'hand' : 'wip', on = !(S[store] || {})[key];
+  S[store] = await api('/api/wip', { key, on, kind }); rerenderChats(); if (S.page === 'project' && ['works', 'results'].includes(S.tab)) renderWorks();
 }
 const WIP_TAG = '<span class="wipeye" title="You marked this work in progress">🔥</span>';
+const HAND_TAG = '<span class="wipeye" title="You marked this to come back to">✋</span>';
+function marks(key) { return ((S.hand || {})[key] ? HAND_TAG : '') + ((S.wip || {})[key] ? WIP_TAG : ''); }
 function chatLabel(k) {
   const p = k.split(':');
   if (p[0] === 'orch') return 'Orchestrator';

@@ -578,21 +578,26 @@ def unread():
     return rjson(UNREAD, {}) or {}
 
 
-WIP = os.path.join(LOCAL, "wip.json")  # chat keys the user marked "work in progress" (shown on the Works page)
+WIP = os.path.join(LOCAL, "wip.json")  # chat keys the user marked: 🔥 work in progress (shown on the Works page)
+HAND = os.path.join(LOCAL, "hand.json")  # ✋ "I was doing this and need to come back to it"
+MARKS = {"wip": WIP, "hand": HAND}
 
 
-def wip():
-    return rjson(WIP, {}) or {}
+def wip(kind="wip"):
+    return rjson(MARKS.get(kind, WIP), {}) or {}
 
 
-def set_wip(key, on):
+def set_wip(key, on, kind="wip"):
+    f = MARKS.get(kind)
+    if not f:
+        raise ValueError("kind is wip or hand")
     with _lock:
-        w = wip()
+        w = wip(kind)
         if on:
             w[key] = now()
         else:
             w.pop(key, None)
-        wjson(WIP, w)
+        wjson(f, w)
     return w
 
 

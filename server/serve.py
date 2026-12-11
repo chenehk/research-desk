@@ -73,7 +73,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/kb":
                 return self.send(200, core.kb_load())
             if p == "/api/wip":
-                return self.send(200, core.wip())
+                return self.send(200, core.wip(q.get("kind", "wip")))
             if p == "/api/unread":
                 return self.send(200, core.unread())
             if p == "/api/events":
@@ -139,7 +139,7 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, core.kb_delete(b["id"]))
                 return self.send(400, {"error": "op is add, update or delete"})
             if p == "/api/wip":
-                return self.send(200, core.set_wip(b["key"], bool(b.get("on"))))
+                return self.send(200, core.set_wip(b["key"], bool(b.get("on")), b.get("kind", "wip")))
             if p == "/api/work_merge":
                 return self.send(200, core.merge_work(b["project"], b["from"], b["into"], bool(b.get("dry"))))
             if p == "/api/restart":

@@ -63,8 +63,9 @@ Page tabs:
 - **Paper**, **Log**.
 
 Chat header: the current chat's line (its RQ/Op + open workers, or the orchestrator), then icons
-`👁 watch · ▭ card · ⌄ all chats · A− A+ · focus`
+`👁 watch · ✋ come back · ▭ card · ⌄ all chats · A− A+ · focus`
 - **👁 watch** marks the work / RQ / Op as work in progress: 🔥 before its name on the Works page (`local/wip.json`).
+- **✋ come back** marks what you were doing and need to return to: ✋ before its name (`local/hand.json`).
 - **card** opens that RQ/Op or work card on the left. **⌄** unfolds every line of open chats
   (orchestrator · one row per RQ/Op with its workers); a dot on it = unread in a hidden line.
 
@@ -114,7 +115,7 @@ Mac  ~/Projects/research-desk/    (app repo)
 ├── tools/        ask.py rq.py work.py (new, merge) job.py kb.py move_works.py import_project.py
 │                 publish.py  (builds + pushes the public copy)
 ├── projects/<p>/ project clones (own repos)
-└── local/        app state, never committed (jobs.json: every work's Slurm jobs; wip.json)
+└── local/        app state, never committed (jobs.json: every work's Slurm jobs; wip.json, hand.json)
 
 Delta + DeltaAI  /path/to/cluster/root/
 ├── projects/<p>/works/<id>/   work folders

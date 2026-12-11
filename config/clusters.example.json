@@ -7,7 +7,7 @@
       "accounts": {"gpu": "<delta-gpu-account>", "cpu": "<allocation>-delta-cpu"},
       "usage_cmd": "accounts", "quota_cmd": "quota",
       "limits": {"cpu-interactive": 1, "gpuA100x4-interactive": 1, "gpuA40x4-interactive": 1, "gpuA100x8-interactive": 1,
-                 "interactive_note": "One interactive job per user across ALL *-interactive partitions (user, 2026-12-09), not one per partition. Interactive max 1h, MaxNodes 4."},
+                 "interactive_note": "One interactive job per user across ALL *-interactive partitions (user, 2026-12-09), not one per partition. Interactive max 1h, MaxNodes 4. QoS MaxSubmitPU=1: an array (even %1) or a second pending job is rejected (QOSMaxSubmitJobPerUserLimit), so many short GPU jobs go into the gpuq hold queue instead."},
       "partitions": {"cpu": {"gpus": 0}, "gpuA40x4": {"gpu": "A40 48GB"}, "gpuA100x4": {"gpu": "A100 40GB"}, "gpuA100x8": {"gpu": "A100 80GB"},
                      "gpuA100x4-preempt": {"gpu": "A100 40GB", "preempt": true}, "gpuA40x4-preempt": {"gpu": "A40 48GB", "preempt": true}},
       "login_rules": "Login nodes kill anything past 30 min CPU time or 7 days wall clock. Real work goes through sbatch.",
