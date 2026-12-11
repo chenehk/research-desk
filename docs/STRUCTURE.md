@@ -65,6 +65,13 @@ Page tabs:
 - **Notes**: your free note for the project (saves as you type; Preview renders Markdown).
 - **Paper**, **Log**.
 
+An experiment's start:
+```
+you + RQ/Op chat agree → plan (goal · data · models · code · cluster · cost …) shown to you
+ └▶ you say "go" → work.py new … --plan  (or the worker adds it to status.json)
+     └▶ worker records approved, runs (jobs still need compute's yes) → card: Plan + actual jobs/hours
+```
+
 A reference's life:
 ```
 you + agent pick a direction/experiment (the agent names the paper it builds on)
@@ -102,6 +109,8 @@ Never by hand, never in `papers/…/explorations/`.
     ├── work.json     status, short, jobs, agent, code: [{role runs|reads,
     │                 repo (project | a code line), path, branch, commit}]
     │                 kind "pr" → + pr {url, state, base}; card shows code open
+    │                 plan {goal, method, data, models, code, outputs, cluster, cost,
+    │                 expected, references, risks, approved}: card's Plan section
     │                 agent {where, cwd, folder?}: folder = the work's folder when
     │                 the session runs elsewhere (a code worktree); default cwd
     ├── report.md     rounds: ## Round N (0 = imported)

@@ -981,7 +981,18 @@ def refresh_work(proj, wid):
     return r.returncode == 0
 
 
-WORKER_FIELDS = ("status", "short", "summary", "jobs", "code", "next", "pr")  # what a worker may set via status.json
+WORKER_FIELDS = ("status", "short", "summary", "jobs", "code", "next", "pr", "plan")
+PLAN_REQUIRED = ("goal", "data", "code", "cluster", "cost")
+
+
+def plan_check(plan):
+    """An experiment plan (see PLAN_NOTE): a dict with at least the required fields, non-empty."""
+    if not isinstance(plan, dict):
+        raise ValueError("plan must be a JSON object")
+    miss = [k for k in PLAN_REQUIRED if not plan.get(k)]
+    if miss:
+        raise ValueError("plan is missing: " + ", ".join(miss))
+    return plan  # what a worker may set via status.json
 
 
 def _merge_jobs(old, new, cluster):
@@ -1410,6 +1421,28 @@ def check_refs():
                 _ref_set(p["name"], r["id"], status="failed", note=d.get("note") or d.get("status"))
 
 
+PLAN_NOTE = """
+
+## Experiment plans
+Before an experiment runs, write its plan and show it to the user; it runs only after they say go. The plan is a
+JSON object (required: goal, data, code, cluster, cost):
+- goal: the question it answers, one line
+- method: what is done and what varies (free text)
+- data: list of {name, where ("on Delta at <path>" | "download from <url/HF id>"), size, licence (only if new)}
+- models: list of {name, source (path or HF id), role (base | compared | teacher …), io (only when it is not the
+  usual audio -> posteriors, e.g. a white-box MIA: what it reads from the model and what it outputs)}
+- code: {line (worktree @ branch) or "scripts/", entry (script), config}
+- outputs: where results, big outputs and logs go (runs/<project>/<work-id>/ for anything large)
+- cluster: which one and why
+- cost: {jobs, gpus, hours, gpu_hours, disk}
+- expected: what would confirm or refute it; the table it produces
+- references: papers it builds on (also record them with ref.py)
+- risks: what could block it
+Give it with `work.py <project> new … --plan '<json>'` (RQ/Op chats), or as `plan` in status.json (workers).
+When the user says go, the worker records `"approved": "<date>"` in the plan (status.json) and starts; each report
+round begins with the plan it ran."""
+
+
 def ref_note(proj):
     """The references part of orchestrator / RQ / worker instructions."""
     return ("\n\n## References (the References tab)\nWhen you suggest a direction or an experiment, say which paper it builds on "
@@ -1539,7 +1572,7 @@ def _with_naming(spec_fn):
         spec = spec_fn(key)
         parts = key.split(":")
         proj = parts[1] if parts[0] in ("orch", "rq", "work") and len(parts) > 1 else None
-        spec["prompt"] = spec["prompt"] + naming_note(proj) + (ref_note(proj) if proj else "") + kb_note(key)
+        spec["prompt"] = spec["prompt"] + naming_note(proj) + (ref_note(proj) + PLAN_NOTE if proj else "") + kb_note(key)
         return spec
     return inner
 
@@ -2173,7 +2206,7 @@ echo MOVED"""
 
 # ---------------------------------------------------------------- new works
 
-def new_work(proj, slug, short, title="", question="", rq=None, where="delta", cwd=None, kind=None):
+def new_work(proj, slug, short, title="", question="", rq=None, where="delta", cwd=None, kind=None, plan=None):
     """Create a work in the cluster's project clone: <clone>/works/exp-NNN-<slug>/ with work.json and scripts/,
     pushed from the cluster and pulled on the Mac, attached to its RQ/Op. cwd: only when the worker's session
     must run elsewhere (e.g. a code worktree); its folder stays in the clone (agent.folder)."""
@@ -2185,6 +2218,11 @@ def new_work(proj, slug, short, title="", question="", rq=None, where="delta", c
         return {"error": "need a slug and a short name"}
     if rq and not rq_get(proj, rq):
         return {"error": f"no RQ/Op {rq} in {proj}"}
+    if plan:
+        try:
+            plan_check(plan)
+        except ValueError as e:
+            return {"error": str(e)}
     olds = {os.path.dirname((w.get("imported_from") or "").split(":", 1)[-1]) for w in load_works(proj) if ":" in (w.get("imported_from") or "")}
     rc, out, _ = ssh(host, "ls -1 " + " ".join(shlex.quote(d) for d in [f"{clone}/works", *olds] if d) + " 2>/dev/null", timeout=30)
     nums = [int(m.group(1)) for x in [w["id"] for w in load_works(proj)] + out.split() for m in [re.match(r"exp-(\d+)", x)] if m]
@@ -2192,7 +2230,7 @@ def new_work(proj, slug, short, title="", question="", rq=None, where="delta", c
     dest = f"{clone}/works/{wid}"
     agent = {"where": where, "cwd": cwd or dest, **({"folder": dest} if cwd and cwd.rstrip("/") != dest else {})}
     w = {"id": wid, "short": short, "title": title or short, "question": question, "status": "planned",
-         **({"kind": kind} if kind else {}), "agent": agent, "code": [], "jobs": [], "created": now()}
+         **({"kind": kind} if kind else {}), **({"plan": plan} if plan else {}), "agent": agent, "code": [], "jobs": [], "created": now()}
     with _sync_lock("mac:" + proj):
         mac_sync(proj)
         script = f"""{_clone_lock(clone)}set -e

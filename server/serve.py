@@ -128,7 +128,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, core.set_project_order(b.get("names") or []))
             if p == "/api/work_new":
                 return self.send(200, core.new_work(b["project"], b["slug"], b["short"], b.get("title", ""), b.get("question", ""),
-                                                    b.get("rq"), b.get("where", "delta"), b.get("cwd"), b.get("kind")))
+                                                    b.get("rq"), b.get("where", "delta"), b.get("cwd"), b.get("kind"), b.get("plan")))
             if p == "/api/job":
                 if b.get("op") == "done":
                     return self.send(200, core.job_done(b["cluster"], b["id"], b.get("by", "")))

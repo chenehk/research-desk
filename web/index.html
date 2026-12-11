@@ -135,6 +135,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .mt{display:block;font-size:10.5px;color:#9CA3AF;margin-top:3px;font-weight:400}.me .mt{color:rgba(255,255,255,.65);text-align:right}
 .peerlab .mt,.hint>.mt,.peerfold>summary>.mt{display:inline;margin:0 2px}
 .notesta{flex:1;min-height:60vh;width:100%;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:inherit;font-size:14px;line-height:1.55;background:#fff}
+.plantbl{font-size:13px;border-collapse:collapse;margin-top:4px}.plantbl td{padding:3px 0;border-bottom:1px solid #F1F2F4}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -766,6 +767,18 @@ function reportRounds(md0, base) {
     + prev.map((r) => `<details class="round"><summary>${title(r)}</summary><div class="md">${md(r.split('\n').slice(1).join('\n'), base)}</div></details>`).join('')
     + (head ? `<details class="round"><summary>Round 0: original report (imported)</summary><div class="md">${md(head, base)}</div></details>` : '');
 }
+function planHTML(d) {
+  // The experiment plan (open until approved), and what actually ran (jobs from the app's job list).
+  const p = d.plan; if (!p || typeof p !== 'object') return '';
+  const v = (x) => x == null || x === '' ? '' : typeof x !== 'object' ? esc(String(x)) : Array.isArray(x) ? x.map((y) => `<div>· ${v(y)}</div>`).join('')
+    : Object.entries(x).filter(([, y]) => y != null && y !== '').map(([k, y]) => `<span class="hint">${esc(k)}:</span> ${v(y)}`).join(' · ');
+  const order = [['goal', 'Goal'], ['method', 'Method'], ['data', 'Data'], ['models', 'Models'], ['code', 'Code'], ['outputs', 'Outputs'], ['cluster', 'Cluster'], ['cost', 'Cost'], ['expected', 'Expected'], ['references', 'References'], ['risks', 'Risks']];
+  const rows = order.filter(([k]) => p[k]).map(([k, l]) => `<tr><td class="kv" style="white-space:nowrap;vertical-align:top;padding-right:10px">${l}</td><td>${v(p[k])}</td></tr>`).join('');
+  const js = (d.jobs || []).filter((j) => j && j.desk), secs = (s) => { const m = String(s || '').match(/(?:(\d+)-)?(\d+):(\d+):(\d+)\)/); return m ? (+(m[1] || 0)) * 86400 + m[2] * 3600 + m[3] * 60 + +m[4] : 0; };
+  const ran = js.length ? `<div class="hint" style="margin-top:4px">Actual: ${js.length} job${js.length > 1 ? 's' : ''}${js.some((j) => secs(j.state)) ? ', ' + (js.reduce((a, j) => a + secs(j.state), 0) / 3600).toFixed(1) + ' h run time' : ''} (${[...new Set(js.map((j) => j.cluster))].join(', ')})</div>` : '';
+  const st = p.approved ? `<span class="rstat" style="color:#15803D;background:#DCFCE7">approved ${esc(String(p.approved).slice(0, 10))}</span>` : '<span class="rstat" style="color:#B45309;background:#FEF3C7">waiting for your go</span>';
+  return `<details ${p.approved ? '' : 'open'}><summary class="kv" style="cursor:pointer">Plan ${st}</summary><table class="plantbl">${rows}</table>${ran}</details>`;
+}
 async function fillWork(id) {
   const d = await workDetail(id); const el = $('#wb'); if (!el || S.open !== id) return;
   const base = `/files/${S.proj}/works/${id}`;
@@ -785,7 +798,7 @@ async function fillWork(id) {
     <div><div class="kv">Answer</div>${answer.length ? `<ul class="answer">${answer.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '<span class="hint">None yet. Ask the worker to propose one.</span>'}</div>
     <div><div class="kv">Setup</div>${common ? `<div class="hint" style="font-size:11.5px">Common to ${esc(itemName(rq))}:</div>${common}` : ''}${setupHTML(sm.setup) || (common ? '' : '<span class="hint">Not written yet.</span>')}</div>
     <div><div class="kv">Key results</div>${(sm.key || []).map((k) => keyItem(d, k, base)).join('') || '<span class="hint">None chosen yet. Pick tables and figures with the worker.</span>'}</div>`;
-  el.innerHTML = `
+  el.innerHTML = `${planHTML(d)}
     <details><summary class="kv" style="cursor:pointer">Jobs${live.length ? ` · ${live.length} in the queue` : ''}</summary>
       <div><div class="kv">Running / queued</div>${live.map(jobRow).join('') || '<span class="hint">None.</span>'}</div>
       ${fin.length ? `<div style="margin-top:6px"><div class="kv">Finished (${fin.length})</div>${fin.map(jobRow).join('')}</div>` : ''}</details>

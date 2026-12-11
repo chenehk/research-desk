@@ -3,6 +3,7 @@
 
     python3 tools/work.py <project> new <slug> --short "<2-4 words>" --in <rq|op> [--on delta|babel]
                          [--title "…"] [--question "…"] [--kind pr] [--cwd <dir the session must run in>]
+                         [--plan '<json>' | --plan @plan.json]   (experiment plan; see the plan template)
     python3 tools/work.py <project> merge <from-work> <into-work> [--dry]
 
 new: the only way to start a work. Makes <clone>/works/exp-NNN-<slug>/ (work.json, scripts/) in the project
@@ -32,6 +33,19 @@ def post(path, body):
     return 0
 
 
+def _plan(s):
+    """--plan: a JSON object, or @file.json."""
+    if not s:
+        return None
+    if s.startswith("@"):
+        s = open(s[1:]).read()
+    try:
+        return json.loads(s)
+    except ValueError as e:
+        print(f"--plan is not valid JSON: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
 def main():
     if len(sys.argv) > 3 and sys.argv[2] == "new":
         opts, pos, it = {}, [], iter(sys.argv[3:])
@@ -44,7 +58,7 @@ def main():
             print(__doc__.strip(), file=sys.stderr); return 2
         return post("/api/work_new", {"project": sys.argv[1], "slug": pos[0], "short": opts["short"], "rq": opts.get("in"),
                                       "where": opts.get("on", "delta"), "title": opts.get("title", ""), "question": opts.get("question", ""),
-                                      "kind": opts.get("kind"), "cwd": opts.get("cwd")})
+                                      "kind": opts.get("kind"), "cwd": opts.get("cwd"), "plan": _plan(opts.get("plan"))})
     a = [x for x in sys.argv[1:] if x != "--dry"]
     if len(a) != 4 or a[1] != "merge":
         print(__doc__.strip(), file=sys.stderr); return 2

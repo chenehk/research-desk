@@ -1,6 +1,6 @@
 ### How compute works
 
-*Kept up to date by the compute agent. Last change: 2026-12-10 (holds wait 60 idle min; work agents send short Delta/DeltaAI GPU jobs to the queue).*
+*Kept up to date by the compute agent. Last change: 2026-12-11 (interactive queue entries move to done/failed when their job ends).*
 
 "GPUs available" on a card = free GPUs in your running holds + what ONE interactive job could get now
 (the best single interactive partition, 0 if you already have an interactive job).
@@ -80,7 +80,7 @@ Queue folders (shared /work, visible from login and compute nodes):
        ├── pending/      jobs waiting  (claimed with an atomic mv)
        ├── running/      jobs inside a hold
        ├── done/  failed/
-       ├── interactive/  jobs sent to an interactive partition
+       ├── interactive/  jobs on an interactive partition now (moved to done/ or failed/ when their Slurm job ends)
        ├── logs/         one log per job
        └── holds/        hold logs + <id>.state (busy/free GPUs, read by the card)
 ```
