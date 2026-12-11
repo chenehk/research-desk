@@ -136,6 +136,11 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .peerlab .mt,.hint>.mt,.peerfold>summary>.mt{display:inline;margin:0 2px}
 .notesta{flex:1;min-height:60vh;width:100%;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:inherit;font-size:14px;line-height:1.55;background:#fff}
 .plantbl{font-size:13px;border-collapse:collapse;margin-top:4px}.plantbl td{padding:3px 0;border-bottom:1px solid #F1F2F4}
+.chatfig{display:inline-flex;flex-direction:column;gap:4px;max-width:260px;margin:6px 8px 6px 0;padding:6px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:zoom-in;vertical-align:top}
+.chatfig img{max-width:100%;max-height:170px;object-fit:contain;border-radius:4px}.chatfig figcaption{font-size:12px;color:#4B5563;line-height:1.35}
+.lightbox{position:fixed;inset:0;z-index:100;background:rgba(15,18,22,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:3vh 3vw}
+.lightbox figure{margin:0;max-width:94vw;max-height:94vh;display:flex;flex-direction:column;align-items:center;gap:10px}.lightbox img{max-width:94vw;max-height:84vh;object-fit:contain;background:#fff;border-radius:6px}
+.lightbox figcaption{color:#F3F4F6;font-size:14px;max-width:80ch;text-align:center}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -251,13 +256,42 @@ function tableHTML(t) {
   const cols = t.columns || [], f = t.format || [];
   return `<div class="tblbox"><table class="tbl"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(t.rows || []).slice(0, 60).map((r) => `<tr>${r.map((v, i) => `<td>${fmt(v, f[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${(t.rows || []).length > 60 ? `<div class="hint">${t.rows.length - 60} more rows</div>` : ''}`;
 }
+function figSrc(p, base) {
+  // A figure path in an agent's message: a URL, /files/…, any path containing /projects/<p>/… (Mac or cluster clone,
+  // served from the Mac's copy), or relative to the chat's folder (a work's folder for workers).
+  if (/^(https?:)?\/\//.test(p) || p.startsWith('/files/')) return p;
+  const m = p.match(/\/projects\/(.+)$/); if (m) return '/files/' + m[1];
+  return base ? base + '/' + p.replace(/^\.\//, '') : null;
+}
+function chatFig(cap, p, base) {
+  const src = figSrc(p.replace(/\.pdf$/, '.png'), base); if (!src) return `<code>${p}</code>`;
+  return `<figure class="chatfig" onclick="zoomFig(this)"><img src="${src}" alt="${cap}" loading="lazy" onerror="figRetry(this)"><figcaption>${cap}</figcaption></figure>`;
+}
+function figRetry(img) {
+  // a worker's new figure reaches the Mac with the sync right after its turn: try again a few times
+  const n = +(img.dataset.n || 0); if (n >= 6) { img.replaceWith(Object.assign(document.createElement('span'), { className: 'hint', textContent: '(figure not on this Mac yet: ' + img.getAttribute('src') + ')' })); return; }
+  img.dataset.n = n + 1; setTimeout(() => { img.src = img.getAttribute('src').split('?')[0] + '?r=' + Date.now(); }, 15000);
+}
+function zoomFig(f) {
+  const img = $('img', f); if (!img) return;
+  const box = document.createElement('div'); box.className = 'lightbox'; box.onclick = () => box.remove();
+  box.innerHTML = `<figure><img src="${img.src}"><figcaption>${$('figcaption', f).innerHTML}</figcaption></figure>`;
+  document.body.appendChild(box);
+  const esc_ = (e) => { if (e.key === 'Escape') { box.remove(); removeEventListener('keydown', esc_); } }; addEventListener('keydown', esc_);
+}
+function chatBase(key) {
+  const p = String(key || '').split(':');
+  if (p[0] === 'work' && p.length > 2) return `/files/${p[1]}/works/${p[2]}`;
+  if ((p[0] === 'rq' || p[0] === 'orch') && p[1]) return `/files/${p[1]}`;
+  return null;
+}
 function md(src, base, chat) {
   let text = String(src || '');
   if (!chat) text = text.replace(/\{[#.][^}\n]*\}/g, '');
   const lines = text.split('\n');
   let out = [], code = null, list = null, tbl = [], quote = [], para = [];
   const inline = (s) => esc(s)
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, a, p) => base ? `<figure style="margin:8px 0"><img src="${base}/${p.replace(/\.pdf$/, '.png')}" alt="${a}"><figcaption class="cap">${a}</figcaption></figure>` : `<code>${p}</code>`)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, a, p) => chat ? chatFig(a, p, base) : base ? `<figure style="margin:8px 0"><img src="${base}/${p.replace(/\.pdf$/, '.png')}" alt="${a}"><figcaption class="cap">${a}</figcaption></figure>` : `<code>${p}</code>`)
     .replace(/`([^`]+)`/g, (m, c) => `<code>${c.replace(/\*/g, '&#42;').replace(/_/g, '&#95;')}</code>`)
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>')
     .replace(/~~([^~]+)~~/g, '<s>$1</s>')
@@ -971,7 +1005,7 @@ function renderChat(el, key, withPills) {
   const tools = `<div class="ctools">${withPills ? chatHeadIcons(key) : ''}<button title="Smaller text" aria-label="Smaller text" onclick="chatSize(-1)">A−</button><button title="Larger text" aria-label="Larger text" onclick="chatSize(1)">A+</button>${S.focus === key ? `<button title="Exit focus (Esc)" aria-label="Exit focus" onclick="focusChat(null)"><svg viewBox="0 0 16 16"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg></button>` : `<button title="Focus: read this chat full screen" aria-label="Focus chat" onclick="focusChat('${key}')"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>`}</div>`;
   const head = `<div class="top">${withPills ? `<div>${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
       ${c.busy ? `<div class="hint" style="display:flex;align-items:center;gap:8px"><b>working…</b><button class="stopbtn" title="Stop this turn (queued messages to this agent are dropped too)" onclick="stopTurn('${key}', this)">■ Stop</button></div>` : ''}`;
-  const msgs = `${chatHTML(c.messages)}${c.partial && c.partial.text ? `<div class="ag" style="opacity:.75"><div class="chatmd">${md(c.partial.text, null, true)}</div></div>` : ''}${!c.messages.length ? `<div class="hint">No messages yet.</div>` : ''}`;
+  const msgs = `${chatHTML(c.messages, chatBase(key))}${c.partial && c.partial.text ? `<div class="ag" style="opacity:.75"><div class="chatmd">${md(c.partial.text, chatBase(key), true)}</div></div>` : ''}${!c.messages.length ? `<div class="hint">No messages yet.</div>` : ''}`;
   const atts = att.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#FFF7D6;border:1px solid #F2D675;border-radius:6px;padding:5px 8px"><span class="mono" style="font-size:11px">${esc(a.label)}</span><button aria-label="Remove attachment" onclick="S.attach['${key}'].splice(${i},1);rerenderChats()" style="border:0;background:transparent">×</button></div>`).join('');
   const same = el.dataset.key === key && $('.composer', el);
   if (!same) {
@@ -1050,18 +1084,18 @@ function nameRefs(html) {
 // Agent-to-agent exchanges (an agent's message and this chat's answer to it) fold into one line; they stay open
 // when the answer says "Needs you:" (the user must decide), and the last one stays open while it is being answered.
 function firstLine(s, n = 90) { const l = String(s || '').replace(/[*_`#>]/g, '').split('\n').map((x) => x.trim()).find(Boolean) || ''; return l.length > n ? l.slice(0, n - 1) + '…' : l; }
-function chatHTML(ms) {
+function chatHTML(ms, base) {
   const out = [];
   for (let i = 0; i < ms.length; i++) {
     const m = ms[i];
     if (m.role === 'user' && (m.from || /^\[runner\] FYI/.test(m.text || ''))) {
       const r = ms[i + 1] && ms[i + 1].role === 'assistant' ? ms[i + 1] : null;
-      if (!r || r.needs_you) { out.push(msgHTML(m)); continue; }  // still being answered, or needs you: shown in full
+      if (!r || r.needs_you) { out.push(msgHTML(m, base)); continue; }  // still being answered, or needs you: shown in full
       const who = esc(m.from_label || m.from || 'app');
-      out.push(`<details class="peerfold" ${detAttr('p' + m.t)}><summary>${msgTime(m.t)} <span class="pf-who">${m.reply ? '↩ ' : '↔ '}${who}</span> ${esc(firstLine(m.text))} <span class="pf-arrow">→</span> <span class="pf-ans">${esc(firstLine(r.text, 110))}</span></summary>${msgHTML(m)}${msgHTML(r)}</details>`);
+      out.push(`<details class="peerfold" ${detAttr('p' + m.t)}><summary>${msgTime(m.t)} <span class="pf-who">${m.reply ? '↩ ' : '↔ '}${who}</span> ${esc(firstLine(m.text))} <span class="pf-arrow">→</span> <span class="pf-ans">${esc(firstLine(r.text, 110))}</span></summary>${msgHTML(m, base)}${msgHTML(r, base)}</details>`);
       i++; continue;
     }
-    out.push(msgHTML(m));
+    out.push(msgHTML(m, base));
   }
   return out.join('');
 }
@@ -1073,11 +1107,11 @@ function msgTime(ts) {
   const s = d.toDateString() === now.toDateString() ? hm : d.getFullYear() === now.getFullYear() ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + hm : ts.slice(0, 10) + ' ' + hm;
   return `<span class="mt" title="${esc(String(ts).replace('T', ' '))}">${s}</span>`;
 }
-function msgHTML(m) {
-  if (m.role === 'user' && m.from) return `<div class="peer"><div class="peerlab">${m.reply ? 'Reply from' : 'From'} ${esc(m.from_label || m.from)} ${msgTime(m.t)} <button class="peerlink" onclick="openPeer('${esc(m.from)}')">open chat</button></div><div class="chatmd">${nameRefs(md(m.text, null, true))}</div></div>`;
+function msgHTML(m, base) {
+  if (m.role === 'user' && m.from) return `<div class="peer"><div class="peerlab">${m.reply ? 'Reply from' : 'From'} ${esc(m.from_label || m.from)} ${msgTime(m.t)} <button class="peerlink" onclick="openPeer('${esc(m.from)}')">open chat</button></div><div class="chatmd">${nameRefs(md(m.text, base, true))}</div></div>`;
   if (m.role === 'user') return `<div class="me ${m.auto ? 'auto' : ''}">${(m.attachments || []).map((a) => `<div class="att mono">${esc(a.label)}</div>`).join('')}${esc(m.text)}${msgTime(m.t)}</div>`;
   if (m.role === 'system') return `<div class="hint" style="align-self:center">${nameRefs(esc(m.text))} ${msgTime(m.t)}</div>`;
-  return `<div class="ag"><div class="chatmd">${nameRefs(md(m.text, null, true))}</div>${m.steps && m.steps.length ? `<details class="steps" ${detAttr('s' + m.t)}><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}${msgTime(m.t)}</div>`;
+  return `<div class="ag"><div class="chatmd">${nameRefs(md(m.text, base, true))}</div>${m.steps && m.steps.length ? `<details class="steps" ${detAttr('s' + m.t)}><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}${msgTime(m.t)}</div>`;
 }
 async function refreshChat(key) {
   const was = S.chats[key] && S.chats[key].busy;

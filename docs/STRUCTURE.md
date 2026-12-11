@@ -88,6 +88,8 @@ Chat header: the current chat's line (its RQ/Op + open workers, or the orchestra
 - **✋ come back** marks what you were doing and need to return to: ✋ before its name (`local/hand.json`).
 - **■ Stop** (next to "working…") ends the agent's current turn, on the Mac or on the cluster, and drops messages
   queued for it; the chat shows "(stopped by you)" and what it had written so far.
+- **Figures in chat:** an agent writes `![caption](figs/x.png)` (PNG in the work's figs/, or any path under a
+  project clone); it shows as a thumbnail with its caption, click to enlarge (Esc or click to close).
 - **card** opens that RQ/Op or work card on the left. **⌄** unfolds every line of open chats
   (orchestrator · one row per RQ/Op with its workers); a dot on it = unread in a hidden line.
 

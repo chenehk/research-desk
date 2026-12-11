@@ -1205,6 +1205,9 @@ def naming_note(proj=None):
     s = ("\n\n## Naming things\nWhen you talk to the user, call works, RQs and Ops by their **short name** in bold, e.g. "
          "**YODAS cleaning**, never only by an id like `exp-012-…`, `rq1` or `op2`. Add the id only where a command or "
          "path needs it, in backticks after the name."
+         "\n\n## Showing figures\nTo show the user a figure, save it as PNG (in a work: its figs/ folder) and put "
+         "`![<caption: what it shows and the one thing to notice>](figs/<name>.png)` in your reply; it appears as a "
+         "thumbnail they can click to enlarge. Paths under a project clone work too."
          "\n\n## When another agent writes to you\nTurns started by another agent's message are folded in the user's "
          "chat and do not alert them. If the user has to decide or approve something, start your reply with one line "
          "`Needs you: <the decision, in one line>`; only then are they alerted. Otherwise leave that line out.")
