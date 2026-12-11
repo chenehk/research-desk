@@ -56,9 +56,8 @@ project (owsm_v5)
 ```
 
 Page tabs:
-- **Works**: a green **Running now** list on top (each work with a queued/running job: its `doing` phrase,
-  e.g. "cache building", + job count and cluster; the Compute page labels jobs with the same phrase).
-  Below (click a name: its card · double-click: its chat only): every RQ/Op with its work names on three lines: "● Running" (a job in the queue),
+- **Works** (click a name: its card · double-click: its chat only); a running work's name is followed by its
+  `doing` phrase in grey, e.g. "(cache building)", also on its card's Jobs line and on the Compute page: every RQ/Op with its work names on three lines: "● Running" (a job in the queue),
   "◐ Open" (not done, no job in the queue), "✓ Done".
 - **Results**: concluded RQs and done Ops only.
 - **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.

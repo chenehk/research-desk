@@ -141,7 +141,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .lightbox{position:fixed;inset:0;z-index:100;background:rgba(15,18,22,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:3vh 3vw}
 .lightbox figure{margin:0;max-width:94vw;max-height:94vh;display:flex;flex-direction:column;align-items:center;gap:10px}.lightbox img{max-width:94vw;max-height:84vh;object-fit:contain;background:#fff;border-radius:6px}
 .lightbox figcaption{color:#F3F4F6;font-size:14px;max-width:80ch;text-align:center}
-.runnow{background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:6px 10px;margin:6px 0 4px;font-size:13px}.runnow ul{margin:0;padding-left:18px}.runnow li{margin:1px 0}
+.doing{color:#6B7280;font-weight:400;font-size:12px;text-transform:none;letter-spacing:0}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -678,7 +678,7 @@ function renderWorks() {
   const loose = S.P.works.filter((w) => !rqOfWork(w.id) && w.status !== 'merged');
   const box = (r) => (r.type === 'op' ? opCard(r, 'works') : rqCard(r, 'works'));
   splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px;display:flex;align-items:center;gap:6px">Works</h2><span class="hint">click: card · double-click: its chat</span></div>
-    ${runningNowHTML()}
+
     ${rqsLive.length ? `<div class="sec">Research questions</div>${rqsLive.map(box).join('')}` : ''}
     ${opsLive.length ? `<div class="sec">Ops <span class="hint">artifacts RQ works consume</span></div>${opsLive.map(box).join('')}` : ''}
     ${loose.length ? `<details ${S.open && loose.some((w) => w.id === S.open) ? 'open' : ''}><summary class="sec" style="cursor:pointer">Not in an RQ or Op (${loose.length}) <span class="hint">attach each from its card</span></summary>${worksList(loose)}</details>` : ''}
@@ -688,20 +688,13 @@ const SIGNALS = [
   [(w) => (S.unread || {})['work:' + S.proj + ':' + w.id], '#F59E0B', 'New reply'],
 ];
 function workDots(w) { return SIGNALS.filter(([f]) => f(w)).map(([, c, l]) => `<span class="sdot" style="background:${c}" title="${l}"></span>`).join(''); }
-function runningNowHTML() {
-  // What is running right now: one bullet per work with a job in a queue, in the worker's own words ("doing").
-  const ws = (S.P.works || []).filter((w) => (w.jobs || []).some(JOB_LIVE));
-  if (!ws.length) return '';
-  const where = (w) => { const js = (w.jobs || []).filter(JOB_LIVE), cl = [...new Set(js.map((j) => (S.cfg[j.cluster || 'delta'] || {}).name || j.cluster))];
-    return `${js.length} job${js.length > 1 ? 's' : ''} · ${cl.join(', ')}`; };
-  return `<div class="runnow"><div class="sec" style="margin:0 0 2px">Running now</div><ul>${ws.map((w) => `<li><a href="#" class="wlink" onclick="openWork('${w.id}');return false">${esc(workName(w))}</a>: ${esc(w.doing || w.summary || 'jobs running')} <span class="hint">(${esc(where(w))})</span></li>`).join('')}</ul></div>`;
-}
 function worksList(ws) {
   // Plain text, three lines: Running (a job in the queue), Open (not done, no job in the queue), Done.
   // Each name opens the work card (shown below).
   const live = (w) => (w.jobs || []).some(JOB_LIVE);
   const run = ws.filter((w) => !WORK_DONE(w) && live(w)), open = ws.filter((w) => !WORK_DONE(w) && !live(w)), done = ws.filter(WORK_DONE), opened = ws.find((w) => w.id === S.open);
-  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="clk(event, () => openWork('${w.id}'), () => chatWork('${w.id}'));return false">${marks(`work:${S.proj}:${w.id}`)}${esc(workName(w))}</a>${workDots(w)}`;
+  const doingTag = (w) => w.doing && (w.jobs || []).some(JOB_LIVE) ? ` <span class="doing">(${esc(w.doing)})</span>` : '';
+  const item = (w) => `<a href="#" class="wlink ${S.open === w.id ? 'on' : ''}" title="${esc(w.id)}: ${esc(w.title)}" onclick="clk(event, () => openWork('${w.id}'), () => chatWork('${w.id}'));return false">${marks(`work:${S.proj}:${w.id}`)}${esc(workName(w))}</a>${workDots(w)}${doingTag(w)}`;
   const line = (lab, cls, l) => l.length ? `<div class="wline"><span class="wl ${cls}">${{ run: '●', open: '◐', done: '✓' }[cls]} ${lab}:</span> ${l.map(item).join(', ')}</div>` : '';
   const pid = S._boxId; S._boxId = null; const wi = rqsOf('idea').filter((r) => r.parent && r.parent === pid);
   return line('Running', 'run', run) + line('Open', 'open', open) + line('Done', 'done', done)
@@ -847,7 +840,7 @@ async function fillWork(id) {
     <div><div class="kv">Setup</div>${common ? `<div class="hint" style="font-size:11.5px">Common to ${esc(itemName(rq))}:</div>${common}` : ''}${setupHTML(sm.setup) || (common ? '' : '<span class="hint">Not written yet.</span>')}</div>
     <div><div class="kv">Key results</div>${(sm.key || []).map((k) => keyItem(d, k, base)).join('') || '<span class="hint">None chosen yet. Pick tables and figures with the worker.</span>'}</div>`;
   el.innerHTML = `${planHTML(d)}
-    <details><summary class="kv" style="cursor:pointer">Jobs${live.length ? ` · ${live.length} in the queue` : ''}</summary>
+    <details><summary class="kv" style="cursor:pointer">Jobs${live.length ? ` · ${live.length} in the queue${d.doing ? ` <span class="doing">(${esc(d.doing)})</span>` : ''}` : ''}</summary>
       <div><div class="kv">Running / queued</div>${live.map(jobRow).join('') || '<span class="hint">None.</span>'}</div>
       ${fin.length ? `<div style="margin-top:6px"><div class="kv">Finished (${fin.length})</div>${fin.map(jobRow).join('')}</div>` : ''}</details>
     ${isPr ? '' : `<details><summary class="kv" style="cursor:pointer">Code${codeWarn(d) ? ' <span class="codewarn">⚠</span>' : ''}</summary>${codeHTML(id, d)}
