@@ -202,6 +202,8 @@ compute: sbatch → job.py add <cluster> <id> --work <p>/<work>   (or the worker
 - **You're already in the conversation:** a chain that started in a chat you're using (wrote there in the last
   30 min, or it's on screen) stays quiet in the upper chats (RQ, Op, orchestrator): no dot, even with `Needs you:`.
   They're told so, and put anything for you in the reply that goes back to the chat you're in.
+- **No repeated questions:** if a worker has just asked you something (`Needs you:`, last 30 min), the RQ/Op/orchestrator
+  its update reaches is told so and doesn't alert you again. Round summaries get a one-line acknowledgement.
 
 - **Job requests:** a red banner, plus the icon next to Refresh on Compute. Approve or Reject there. Your decision
   goes to the compute chat as your own message.

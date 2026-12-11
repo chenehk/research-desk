@@ -1210,7 +1210,9 @@ def naming_note(proj=None):
          "thumbnail they can click to enlarge. Paths under a project clone work too."
          "\n\n## When another agent writes to you\nTurns started by another agent's message are folded in the user's "
          "chat and do not alert them. If the user has to decide or approve something, start your reply with one line "
-         "`Needs you: <the decision, in one line>`; only then are they alerted. Otherwise leave that line out.")
+         "`Needs you: <the decision, in one line>`; only then are they alerted. Otherwise leave that line out. A worker's "
+         "round summary (\"[Update, no reply needed]\"): record it (insights, notes) and reply in one line saying what you "
+         "changed, e.g. \"Insight 2 updated: …\"; no questions and no report to the user.")
     if proj:
         rows = [f"{r['id']} = {r.get('title') or r['question'][:60]}" for r in load_rqs(proj) if r.get("status") != "dropped"]
         rows += [f"{w['id']} = {w.get('short') or w.get('title', '')}" for w in load_works(proj) if w.get("status") != "merged"]
@@ -1259,7 +1261,7 @@ def agent_spec(key):
                 "tools": "Bash,Read,Edit,Write,Glob,Grep"}
     if kind == "compute":
         return {"where": "local", "cwd": APP, "role": "compute", "prompt": role_prompt("compute", app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*),Bash(python3 tools/job.py:*),Bash(python3 tools/ask.py:*),Bash(python3 tools/kb.py:*)"}
     if kind == "builder":
         return {"where": "local", "cwd": APP, "role": "builder", "prompt": role_prompt("builder", app=APP) + peer_note(),
                 "tools": "Read,Grep,Glob,Edit,Write,Bash"}
@@ -1631,6 +1633,16 @@ def stop_turn(key):
     return {"stopped": True, "dropped_queued": dropped}
 
 
+NEEDS_AT = {}  # agent key -> (time, its last "Needs you:" line): an upper chat does not ask the user the same again
+
+
+def _recent_ask(*keys):
+    for k in keys:
+        if k and k in NEEDS_AT and time.time() - NEEDS_AT[k][0] < 1800:
+            return k, NEEDS_AT[k][1]
+    return None
+
+
 ORIGIN_OF = {}  # agent key -> the chat its current turn's chain started in (where the user is talking)
 
 
@@ -1821,6 +1833,7 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
     # The chain started in a chat the user is in right now (e.g. they are talking to a worker that escalated to
     # this RQ/orchestrator): stay quiet here, and put anything for the user in the reply that goes back there.
     elsewhere = bool(frm) and origin != key and user_active(origin)
+    asked = _recent_ask(frm, origin) if frm else None  # the sender already asked the user something
     spec = agent_spec(key)
     sessions = rjson(SESSIONS, {}) or {}
     sid = sessions.get(key)
@@ -1830,6 +1843,9 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
     if sid:
         args += ["--resume", sid]
     prompt = _compose(text, attachments)
+    if asked and not elsewhere:
+        prompt = (f"[{agent_label(asked[0])} has just asked the user: \"{asked[1][:300]}\". Don't ask them the same again and "
+                  "don't write a Needs you line for it; if you have a view on it, give it in one line.]\n\n") + prompt
     if elsewhere:
         prompt = (f"[The user is talking with {agent_label(origin)} right now; this message comes from that conversation. "
                   + ("Anything the user should know or decide goes in your reply, which returns there; don't wait for the "
@@ -1931,7 +1947,9 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
         # reply says the user must decide something ("Needs you: …").
         if elsewhere:
             out["elsewhere"] = origin
-        if (not quiet or needs) and not elsewhere:
+        if needs:
+            NEEDS_AT[key] = (time.time(), next((l for l in out["text"].splitlines() if NEEDS_RE.search(l)), "")[:300])
+        if (not quiet or needs) and not elsewhere and not (quiet and asked):
             _mark_unread(key, True)
         if auto and time.time() - VIEWING.get(key, 0) >= 25:
             notify("Research Desk · " + agent_label(key), out["text"])
