@@ -731,14 +731,14 @@ function workCard(w) {
     <span class="hint">${open ? '▴' : '▾'}</span></button>
     ${open ? '<div class="body" id="wb">Loading…</div>' : ''}</div>`;
 }
-// Works page: one click opens/closes the card, a double click opens that work's (or RQ/Op's) chat with its card open.
+// Works page: one click opens/closes the card; a double click opens the chat (works: only the chat; RQ/Op: chat and card).
 // Uses the click count of each click (not the dblclick event, which is lost if the first click redraws the card).
 function clk(e, one, two) {
   clearTimeout(S._clk);
   if (e.detail >= 2) { window.getSelection && window.getSelection().removeAllRanges(); S._clkTwo = Date.now(); return two(); }
   S._clk = setTimeout(() => { if (Date.now() - (S._clkTwo || 0) > 600) one(); }, 320);
 }
-function chatWork(id) { S.open = id; S.openRq = null; setChat(`work:${S.proj}:${id}`); }
+function chatWork(id) { setChat(`work:${S.proj}:${id}`); }  // only the chat; the card stays as it was
 function chatRq(id) { S.openRq = id; S.open = null; setChat(`rq:${S.proj}:${id}`); }
 function openWork(id) {
   // Opening a card no longer switches the chat: the chat icons do (so you can talk to the orchestrator while reading a result).
