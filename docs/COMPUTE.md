@@ -1,6 +1,6 @@
 ### How compute works
 
-*Kept up to date by the compute agent. Last change: 2026-12-10 (CPU jobs and Babel jobs within the 8-GPU cap need no approval).*
+*Kept up to date by the compute agent. Last change: 2026-12-10 (holds wait 60 idle min; work agents send short Delta/DeltaAI GPU jobs to the queue).*
 
 "GPUs available" on a card = free GPUs in your running holds + what ONE interactive job could get now
 (the best single interactive partition, 0 if you already have an interactive job).
@@ -56,7 +56,7 @@ A hold is a job that grabs a whole node and runs queued jobs on it.
    │
    ├─► submits its successor right away  (so the next hold waits in line while this one runs)
    ├─► runs queued jobs that fit its free GPUs and remaining time
-   ├─► queue empty for 10 min ─► releases the node (costs almost nothing when idle)
+   ├─► queue empty for 60 min ─► releases the node (at most 4 idle GPU-h per empty start)
    └─► time limit ─► unfinished jobs go to failed/
 ```
 

@@ -12,7 +12,7 @@
                      "gpuA100x4-preempt": {"gpu": "A100 40GB", "preempt": true}, "gpuA40x4-preempt": {"gpu": "A40 48GB", "preempt": true}},
       "login_rules": "Login nodes kill anything past 30 min CPU time or 7 days wall clock. Real work goes through sbatch.",
       "envs": {
-        "espnet_delta": {"activate": "source /work/nvme/<allocation>/<user>/venv/espnet_delta/bin/activate", "for": "espnet2/espnet3 training and decoding"},
+        "espnet_delta": {"activate": "export PATH=/work/nvme/<allocation>/<user>/venv/espnet_delta/bin:$PATH", "for": "espnet2/espnet3 training and decoding; espnet itself via PYTHONPATH=<espnet worktree>", "note": "conda env, not a venv: no bin/activate (found 2026-12-10); prepend bin/ to PATH or call bin/python directly"},
         "yodas_clean": {"activate": "source /work/nvme/<allocation>/<user>/venv/yodas_clean/bin/activate", "for": "YODAS cleaning pipeline (egs3/yodas-clean)"},
         "nemo_tdt": {"activate": "source /work/nvme/<allocation>/<user>/venv/nemo_tdt/bin/activate", "for": "NeMo Parakeet-TDT decoding"},
         "sctk_delta": {"activate": "export PATH=/work/nvme/<allocation>/<user>/venv/sctk_delta/bin:$PATH", "for": "sclite scoring"},

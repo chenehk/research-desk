@@ -19,6 +19,7 @@ aside#side.hidden{overflow:visible;align-items:center}
 .rail{display:flex;flex-direction:column;gap:6px;align-items:center}
 .railbtn{position:relative;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:#B4BAC2;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .railbtn:hover{background:#2A2F37;color:#fff}.railbtn.on{background:#2A2F37;color:#fff}.railbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.railbtn{position:relative}.railbtn .newdot{position:absolute;top:5px;right:5px;margin:0;width:7px;height:7px;box-shadow:0 0 0 2px var(--side,#14171c)}.railbtn.unread .ini{color:#FBBF24}
 .railbtn .ini{font-size:11px;font-weight:600;letter-spacing:.01em}.railbtn.proj1{width:52px}
 .lab{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--sidemuted)}
 .proj{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:0;border-radius:8px;padding:9px 10px;color:var(--sidetext);background:transparent;text-align:left}
@@ -480,7 +481,7 @@ function renderSide() {
     <div style="display:flex;align-items:center;justify-content:space-between;align-self:stretch"><span class="full" style="font-weight:600">Research Desk</span>
       <button aria-label="${S.side ? 'Hide' : 'Show'} sidebar" onclick="S.side=!S.side;localStorage.setItem('side',S.side?'1':'0');renderSide()" style="position:relative;width:34px;height:34px;border:0;border-radius:6px;background:#22262D;color:#C9CDD3">${S.side ? '«' : '»'}</button></div>
     <div class="rail">
-      ${S.projects.map((p) => `<button class="railbtn proj1 ${S.page === 'project' && p.name === S.proj ? 'on' : ''}" title="${esc(p.title)}" aria-label="${esc(p.title)}" onclick="pickProject('${p.name}')"><span class="ini">${esc(projLabel(p))}</span>${unreadFor('orch:' + p.name) || unreadFor('work:' + p.name) || unreadFor('rq:' + p.name) ? NEW : ''}</button>`).join('')}
+      ${S.projects.map((p) => { const un = unreadFor('orch:' + p.name) || unreadFor('work:' + p.name) || unreadFor('rq:' + p.name); return `<button class="railbtn proj1 ${S.page === 'project' && p.name === S.proj ? 'on' : ''} ${un ? 'unread' : ''}" title="${esc(p.title)}${un ? ' · new reply' : ''}" aria-label="${esc(p.title)}${un ? ', new reply' : ''}" onclick="pickProject('${p.name}')"><span class="ini">${esc(projLabel(p))}</span>${un ? NEW : ''}</button>`; }).join('')}
       <div style="height:10px"></div>
       <button class="railbtn ${S.page === 'compute' ? 'on' : ''}" title="Compute${need.length ? ': log in needed (' + need.map((i) => S.cfg[i].name).join(', ') + ')' : ''}" aria-label="Compute" onclick="go('compute')"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4" rx="1"/><rect x="2.5" y="9.5" width="11" height="4" rx="1"/><path d="M5 4.5h.01M5 11.5h.01"/></svg>${red}${unreadFor('compute') ? NEW : ''}</button>
       <button class="railbtn ${S.page === 'builder' ? 'on' : ''}" title="Builder" aria-label="Builder" onclick="go('builder')"><svg viewBox="0 0 16 16"><path d="M10.5 2.5a3 3 0 0 0-3.4 4L2.5 11.1l2.4 2.4 4.6-4.6a3 3 0 0 0 4-3.4l-1.8 1.8-1.9-.5-.5-1.9z"/></svg>${unreadFor('builder') ? NEW : ''}</button>
