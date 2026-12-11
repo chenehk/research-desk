@@ -184,6 +184,9 @@ compute: sbatch → job.py add <cluster> <id> --work <p>/<work>   (or the worker
   tab that holds it) and a count in the browser tab title. No banner.
 - **Agent-to-agent turns are quiet:** an agent's message and the answer fold into one line in the chat and
   don't set the dot, unless the answer starts with `Needs you:` (then the dot, and the exchange stays open).
+- **You're already in the conversation:** a chain that started in a chat you're using (wrote there in the last
+  30 min, or it's on screen) stays quiet in the upper chats (RQ, Op, orchestrator): no dot, even with `Needs you:`.
+  They're told so, and put anything for you in the reply that goes back to the chat you're in.
 
 - **Job requests:** a red banner, plus the icon next to Refresh on Compute. Approve or Reject there. Your decision
   goes to the compute chat as your own message.

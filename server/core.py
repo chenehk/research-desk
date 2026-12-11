@@ -1530,14 +1530,38 @@ def _with_naming(spec_fn):
 agent_spec = _with_naming(agent_spec)
 
 
-def agent_send(key, text, attachments=None, auto=False, frm=None, depth=0, is_reply=False):
+ORIGIN_OF = {}  # agent key -> the chat its current turn's chain started in (where the user is talking)
+
+
+def user_active(key):
+    """The user is in that chat now: it is on screen, or they wrote there in the last 30 minutes."""
+    if time.time() - VIEWING.get(key, 0) < 60:
+        return True
+    try:
+        lines = open(chat_path(key)).read().splitlines()[-40:]
+    except OSError:
+        return False
+    for line in reversed(lines):
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("role") == "user" and not m.get("from") and not m.get("auto"):
+            try:
+                return time.time() - datetime.fromisoformat(m["t"]).timestamp() < 1800
+            except (KeyError, ValueError):
+                return False
+    return False
+
+
+def agent_send(key, text, attachments=None, auto=False, frm=None, depth=0, is_reply=False, origin=None):
     """Start a turn for agent `key`. frm: the agent that sent this (None = the user); its final reply
     is routed back to frm once (is_reply marks that return trip, which is not routed again)."""
     with _lock:
         if RUNNING.get(key):
             chat_append(key, {"t": now(), "role": "system", "text": "Agent is busy; message queued after the current turn."})
             q = RUNNING.setdefault(key + "#queue", [])
-            q.append((text, attachments, auto, frm, depth, is_reply))
+            q.append((text, attachments, auto, frm, depth, is_reply, origin))
             return {"queued": True}
         RUNNING[key] = True
     msg = {"t": now(), "role": "user", "text": text, "auto": auto}
@@ -1546,7 +1570,7 @@ def agent_send(key, text, attachments=None, auto=False, frm=None, depth=0, is_re
     if attachments:
         msg["attachments"] = attachments
     chat_append(key, msg)
-    threading.Thread(target=_run_turn, args=(key, text, attachments, frm, depth, is_reply, auto), daemon=True).start()
+    threading.Thread(target=_run_turn, args=(key, text, attachments, frm, depth, is_reply, auto, origin), daemon=True).start()
     return {"started": True}
 
 
@@ -1633,7 +1657,8 @@ def deliver_outbox(key, spec, depth=0):
             if fyi:  # an update, not a question: delivered without sending the recipient's reply back
                 to_key = resolve_peer(to)
                 chat_append(key, {"t": now(), "role": "system", "text": f"→ update sent to {agent_label(to_key)}: {text[:300]}"})
-                agent_send(to_key, "[Update, no reply needed] " + text, frm=key, depth=depth + 1, is_reply=True)
+                agent_send(to_key, "[Update, no reply needed] " + text, frm=key, depth=depth + 1, is_reply=True,
+                           origin=ORIGIN_OF.get(key, key))
             else:
                 agent_message(key, to, text, depth)
         except Exception as e:
@@ -1650,10 +1675,11 @@ def agent_message(frm, to, text, depth=0, fyi=False):
     if depth > PEER_MAX_DEPTH:
         raise ValueError(f"stopped: {PEER_MAX_DEPTH} agent-to-agent hops in this chain. Ask the user instead.")
     chat_append(frm, {"t": now(), "role": "system", "text": f"→ sent to {agent_label(to)}{' (no reply needed)' if fyi else ''}: {text[:300]}"})
+    origin = ORIGIN_OF.get(frm, frm)
     if fyi:
-        r = agent_send(to, "[No reply needed] " + text, frm=frm, depth=depth, is_reply=True)
+        r = agent_send(to, "[No reply needed] " + text, frm=frm, depth=depth, is_reply=True, origin=origin)
         return {**r, "to": to, "note": f"Sent to {agent_label(to)}; no reply will come back."}
-    r = agent_send(to, text, frm=frm, depth=depth)
+    r = agent_send(to, text, frm=frm, depth=depth, origin=origin)
     return {**r, "to": to, "note": f"Sent to {agent_label(to)}. Its reply will arrive as a new message to you; end your turn now."}
 
 
@@ -1688,7 +1714,12 @@ def _compose(text, attachments):
     return "\n\n".join(parts) + "\n\n" + text
 
 
-def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=False):
+def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=False, origin=None):
+    origin = origin if (frm and origin) else (frm if frm else key)
+    ORIGIN_OF[key] = origin
+    # The chain started in a chat the user is in right now (e.g. they are talking to a worker that escalated to
+    # this RQ/orchestrator): stay quiet here, and put anything for the user in the reply that goes back there.
+    elsewhere = bool(frm) and origin != key and user_active(origin)
     spec = agent_spec(key)
     sessions = rjson(SESSIONS, {}) or {}
     sid = sessions.get(key)
@@ -1698,6 +1729,12 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
     if sid:
         args += ["--resume", sid]
     prompt = _compose(text, attachments)
+    if elsewhere:
+        prompt = (f"[The user is talking with {agent_label(origin)} right now; this message comes from that conversation. "
+                  + ("Anything the user should know or decide goes in your reply, which returns there; don't wait for the "
+                     "user in this chat and don't write a Needs you line.]\n\n" if not is_reply else
+                     f"If the user should know or decide something, tell {agent_label(origin)} with ask.py --fyi; don't "
+                     "wait for the user in this chat and don't write a Needs you line.]\n\n")) + prompt
     with _lock:
         ho = rjson(HANDOFF, {}) or {}
         note = ho.pop(key, None)
@@ -1783,13 +1820,15 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
         chat_append(key, out)
         # A reply is unread until the page shows that chat. Agent-to-agent turns stay quiet unless the
         # reply says the user must decide something ("Needs you: …").
-        if not quiet or needs:
+        if elsewhere:
+            out["elsewhere"] = origin
+        if (not quiet or needs) and not elsewhere:
             _mark_unread(key, True)
         if auto and time.time() - VIEWING.get(key, 0) >= 25:
             notify("Research Desk · " + agent_label(key), out["text"])
         if frm and not is_reply:
             try:
-                agent_send(frm, out["text"], frm=key, depth=depth, is_reply=True)
+                agent_send(frm, out["text"], frm=key, depth=depth, is_reply=True, origin=origin)
             except Exception as e:
                 chat_append(key, {"t": now(), "role": "system", "text": f"(could not return the reply to {agent_label(frm)}: {e})"})
         if key.startswith("work:") and spec["where"] != "local":
