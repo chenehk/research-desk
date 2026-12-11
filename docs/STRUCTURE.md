@@ -61,7 +61,7 @@ Page tabs:
 - **Results**: concluded RQs and done Ops only.
 - **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.
 - **References**: papers behind directions/experiments you chose, each linked to its Reading Desk page and the
-  RQ/work it backs; **Resolve** once read (resolved ones fold below).
+  RQ/work it backs, with its Reading Desk status (to read · reading · read); **Resolve** once read (resolved ones fold below).
 - **Paper**, **Log**.
 
 A reference's life:

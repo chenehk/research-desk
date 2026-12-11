@@ -1338,6 +1338,15 @@ def ref_add(proj, src, why="", rq=None, work=None, frm=""):
     return next(r for r in refs_load(proj) if r["id"] == e["id"])
 
 
+def refs_view(proj):
+    """The list plus each paper's current Reading Desk status (want to read | reading | skimmed | read)."""
+    out = []
+    for r in refs_load(proj):
+        meta = _rd_paper(r.get("slug")) if r.get("slug") else None
+        out.append({**r, **({"reading": meta.get("status")} if meta else {})})
+    return out
+
+
 def _ref_set(proj, rid, **kw):
     with _lock:
         rs = refs_load(proj)

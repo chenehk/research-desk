@@ -126,7 +126,8 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #D5D9DE;background:#fff;color:#2A3038;border-radius:7px;padding:5px 10px;font-size:12.5px;cursor:pointer;text-decoration:none}
 .btn:hover{background:#F4F5F7}.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .btn.go{background:#E5484D;border-color:#E5484D;color:#fff}.btn.go:hover{background:#D63B40}.btn.on{color:#9A5B00;border-color:#F2C46D;background:#FFF8E6}
-.jobsbox{max-height:55vh;overflow:auto}.refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
+.jobsbox{max-height:55vh;overflow:auto}.rstat{font-size:10.5px;font-weight:600;border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:1px;white-space:nowrap}
+.refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
 .cpanel{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.cpanel.alert{border-color:#F3B4B6;box-shadow:inset 3px 0 0 #E5484D}
@@ -599,7 +600,9 @@ function renderRefs(fresh) {
     r.work ? (() => { const w = (S.P.works || []).find((x) => x.id === r.work); return w ? `<a href="#" onclick="S.tab='works';S.open='${r.work}';S.openRq=null;render();return false">${esc(workName(w))}</a>` : ''; })() : '',
     ...(r.also || []).map((a) => a.rq && itemById(a.rq) ? esc(itemName(itemById(a.rq))) : a.work ? esc(workName((S.P.works || []).find((x) => x.id === a.work) || { id: a.work })) : '')].filter(Boolean).join(', ');
   const who = (f) => { const p = String(f || '').split(':'); if (p[0] === 'orch') return 'orchestrator'; if (p[0] === 'rq') return (itemById(p[2]) && itemName(itemById(p[2]))) || p[2]; if (p[0] === 'work') { const w = (S.P.works || []).find((x) => x.id === p[2]); return w ? workName(w) : p[2]; } return f || 'you'; };
-  const item = (r, resolved) => `<div class="refrow ${resolved ? 'jdim' : ''}"><div style="flex:1;min-width:0"><div>${rdLink(r)}</div>
+  const RS = { 'want to read': ['to read', '#6B7280', '#F1F2F4'], reading: ['reading', '#1D4ED8', '#DBEAFE'], skimmed: ['skimmed', '#B45309', '#FEF3C7'], read: ['read', '#15803D', '#DCFCE7'] };
+  const rstat = (r) => { const s = RS[r.reading]; return s ? ` <span class="rstat" style="color:${s[1]};background:${s[2]}" title="Status on the Reading Desk">${s[0]}</span>` : ''; };
+  const item = (r, resolved) => `<div class="refrow ${resolved ? 'jdim' : ''}"><div style="flex:1;min-width:0"><div>${rdLink(r)}${rstat(r)}</div>
       ${r.why ? `<div style="font-size:13px">${esc(r.why)}</div>` : ''}
       <div class="hint" style="font-size:11.5px">${to(r) ? 'for ' + to(r) + ' · ' : ''}${esc(who(r.from))} · ${esc((r.t || '').slice(0, 10))}${resolved && r.resolved ? ' · resolved ' + esc(r.resolved.slice(0, 10)) : ''}</div></div>
     <span style="display:flex;gap:4px;flex:none">${r.slug || resolved ? `<button class="btn" onclick="resolveRef(${r.id}, ${!resolved})">${resolved ? 'Reopen' : 'Resolve'}</button>` : ''}${r.status === 'failed' ? `<button class="ghost" title="Remove" onclick="delRef(${r.id})">×</button>` : ''}</span></div>`;

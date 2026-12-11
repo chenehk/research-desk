@@ -71,7 +71,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/approvals":
                 return self.send(200, core.approvals())
             if p == "/api/refs":
-                return self.send(200, {"refs": core.refs_load(q["project"]), "tag": core.reading_tag(q["project"])})
+                return self.send(200, {"refs": core.refs_view(q["project"]), "tag": core.reading_tag(q["project"])})
             if p == "/api/kb":
                 return self.send(200, core.kb_load())
             if p == "/api/wip":
