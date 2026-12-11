@@ -132,6 +132,8 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .peerfold>summary{cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;list-style-position:inside}.peerfold[open]>summary{margin-bottom:6px}
 .pf-who{font-weight:600;color:#6D28D9}.pf-arrow{color:#9CA3AF}.pf-ans{color:#374151}
 .stopbtn{font-size:11px;font-weight:600;border:1px solid #FCA5A5;color:#B91C1C;background:#FEF2F2;border-radius:5px;padding:1px 8px;cursor:pointer}.stopbtn:disabled{opacity:.6}
+.mt{display:block;font-size:10.5px;color:#9CA3AF;margin-top:3px;font-weight:400}.me .mt{color:rgba(255,255,255,.65);text-align:right}
+.peerlab .mt,.hint>.mt,.peerfold>summary>.mt{display:inline;margin:0 2px}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -1021,18 +1023,26 @@ function chatHTML(ms) {
       const r = ms[i + 1] && ms[i + 1].role === 'assistant' ? ms[i + 1] : null;
       if (!r || r.needs_you) { out.push(msgHTML(m)); continue; }  // still being answered, or needs you: shown in full
       const who = esc(m.from_label || m.from || 'app');
-      out.push(`<details class="peerfold" ${detAttr('p' + m.t)}><summary><span class="pf-who">${m.reply ? '↩ ' : '↔ '}${who}</span> ${esc(firstLine(m.text))} <span class="pf-arrow">→</span> <span class="pf-ans">${esc(firstLine(r.text, 110))}</span></summary>${msgHTML(m)}${msgHTML(r)}</details>`);
+      out.push(`<details class="peerfold" ${detAttr('p' + m.t)}><summary>${msgTime(m.t)} <span class="pf-who">${m.reply ? '↩ ' : '↔ '}${who}</span> ${esc(firstLine(m.text))} <span class="pf-arrow">→</span> <span class="pf-ans">${esc(firstLine(r.text, 110))}</span></summary>${msgHTML(m)}${msgHTML(r)}</details>`);
       i++; continue;
     }
     out.push(msgHTML(m));
   }
   return out.join('');
 }
+function msgTime(ts) {
+  // "14:03" today, "Dec 9 14:03" earlier this year, "2025-12-09 14:03" older; hover shows the full time.
+  if (!ts) return '';
+  const d = new Date(ts); if (isNaN(d)) return '';
+  const now = new Date(), hm = d.toTimeString().slice(0, 5);
+  const s = d.toDateString() === now.toDateString() ? hm : d.getFullYear() === now.getFullYear() ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + hm : ts.slice(0, 10) + ' ' + hm;
+  return `<span class="mt" title="${esc(String(ts).replace('T', ' '))}">${s}</span>`;
+}
 function msgHTML(m) {
-  if (m.role === 'user' && m.from) return `<div class="peer"><div class="peerlab">${m.reply ? 'Reply from' : 'From'} ${esc(m.from_label || m.from)} <button class="peerlink" onclick="openPeer('${esc(m.from)}')">open chat</button></div><div class="chatmd">${nameRefs(md(m.text, null, true))}</div></div>`;
-  if (m.role === 'user') return `<div class="me ${m.auto ? 'auto' : ''}">${(m.attachments || []).map((a) => `<div class="att mono">${esc(a.label)}</div>`).join('')}${esc(m.text)}</div>`;
-  if (m.role === 'system') return `<div class="hint" style="align-self:center">${nameRefs(esc(m.text))}</div>`;
-  return `<div class="ag"><div class="chatmd">${nameRefs(md(m.text, null, true))}</div>${m.steps && m.steps.length ? `<details class="steps" ${detAttr('s' + m.t)}><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}</div>`;
+  if (m.role === 'user' && m.from) return `<div class="peer"><div class="peerlab">${m.reply ? 'Reply from' : 'From'} ${esc(m.from_label || m.from)} ${msgTime(m.t)} <button class="peerlink" onclick="openPeer('${esc(m.from)}')">open chat</button></div><div class="chatmd">${nameRefs(md(m.text, null, true))}</div></div>`;
+  if (m.role === 'user') return `<div class="me ${m.auto ? 'auto' : ''}">${(m.attachments || []).map((a) => `<div class="att mono">${esc(a.label)}</div>`).join('')}${esc(m.text)}${msgTime(m.t)}</div>`;
+  if (m.role === 'system') return `<div class="hint" style="align-self:center">${nameRefs(esc(m.text))} ${msgTime(m.t)}</div>`;
+  return `<div class="ag"><div class="chatmd">${nameRefs(md(m.text, null, true))}</div>${m.steps && m.steps.length ? `<details class="steps" ${detAttr('s' + m.t)}><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}${msgTime(m.t)}</div>`;
 }
 async function refreshChat(key) {
   const was = S.chats[key] && S.chats[key].busy;
