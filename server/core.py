@@ -377,6 +377,10 @@ def check_tracked(state):
             except ValueError:
                 pass
     check_work_jobs(state)
+    try:
+        check_gpuq_ended(state)
+    except Exception as e:
+        print("gpuq ended check failed:", e, flush=True)
     seen = rjson(TRACK, {}) or {}
     check_compute_watch(state, seen)
     wjson(TRACK, seen)
@@ -549,6 +553,58 @@ def check_work_jobs(state):
             agent_send("compute", "[runner] FYI, not all jobs completed (the worker is looking at them): "
                        + "; ".join(f"{proj}/{wid} {j['cluster']}:{j['id']} {j['final']}" for j in bad)
                        + ". Check for a cluster-side cause (node, quota, time limit); reply in one line.", auto=True)
+
+
+GPUQ_SEEN = os.path.join(LOCAL, "gpuq_seen.json")  # per cluster: GPU-queue entries whose end was already handled
+
+
+def check_gpuq_ended(state):
+    """GPU-queue entries (no Slurm id) that ended: gpuq json lists them in 'ended' for 48 h. Each new one wakes its
+    work's worker (one message per work), like a Slurm job end; failures and entries with no work go to compute as a
+    one-line FYI. The first time a cluster's list is seen, everything in it is recorded without messages."""
+    seen = rjson(GPUQ_SEEN, {}) or {}
+    changed, per_work, fyi = False, {}, []
+    for cid, cst in state.items():
+        q = (cst or {}).get("gpuq") or {}
+        if cst.get("state") != "connected" or not isinstance(q.get("ended"), list):
+            continue
+        keys = {re.sub(r"^\d+-", "", str(e.get("name") or "")): e for e in q["ended"] if e.get("name")}
+        if cid not in seen:  # first sight: don't re-announce what ended before this went live
+            seen[cid] = sorted(keys)
+            changed = True
+            continue
+        old = set(seen[cid])
+        for k, e in keys.items():
+            if k in old:
+                continue
+            seen[cid].append(k)
+            changed = True
+            rc = str(e.get("rc", "")).strip()
+            line = (f"GPU-queue job {e.get('label') or k} ended {e.get('state', '')} rc={rc or '?'} "
+                    f"{'in hold ' + str(e['hold']) if e.get('hold') else ''} at {e.get('ended', '?')}; log {e.get('log', '?')}").replace("  ", " ")
+            work = str(e.get("work") or "")
+            proj, _, wid = work.partition("/")
+            if wid and os.path.exists(os.path.join(PROJECTS, proj, "works", wid, "work.json")):
+                per_work.setdefault((proj, wid), []).append(line)
+                if rc not in ("", "0"):
+                    fyi.append(f"{work}: {line}")
+            else:
+                fyi.append(line)
+            with open(EVENTS, "a") as f:
+                f.write(json.dumps({"t": now(), "project": proj, "work": wid, "cluster": cid, "job": k,
+                                    "name": e.get("label") or k, "sacct": f"{e.get('state', '')} rc={rc}", "gpuq": True}) + "\n")
+        seen[cid] = seen[cid][-2000:]
+    if changed:
+        wjson(GPUQ_SEEN, seen)
+    for (proj, wid), lines in per_work.items():
+        sync_after_work(proj, wid, "GPU-queue jobs ended")
+        agent_send(f"work:{proj}:{wid}",
+                   "[runner] These GPU-queue jobs of yours have ended:\n" + "\n".join("- " + l for l in lines) +
+                   "\nAnalyse the output (logs, results), update report.md / results.json / status.json, and give the "
+                   "user a short message: what ran, what came out, what's next.", auto=True)
+    if fyi:
+        agent_send("compute", "[runner] FYI, GPU-queue ends: " + "; ".join(fyi) +
+                   ". Check for a cluster-side cause where rc != 0; reply in one line.", auto=True)
 
 
 APPROVALS = os.path.join(CONFIG, "approvals.json")  # written by the compute agent; git-ignored
