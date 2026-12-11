@@ -182,6 +182,9 @@ compute: sbatch → job.py add <cluster> <id> --work <p>/<work>   (or the worker
 - **Unread replies:** every agent reply is unread until you open that chat; a reply in a chat you're looking at
   (page visible, chat on screen) is never flagged. Shown as a small orange dot (also on the Works / Results / Ideas
   tab that holds it) and a count in the browser tab title. No banner.
+- **Agent-to-agent turns are quiet:** an agent's message and the answer fold into one line in the chat and
+  don't set the dot, unless the answer starts with `Needs you:` (then the dot, and the exchange stays open).
+
 - **Job requests:** a red banner, plus the icon next to Refresh on Compute. Approve or Reject there. Your decision
   goes to the compute chat as your own message.
 - **Logins:** red dots and the sidebar "Log in" button when a cluster or the Babel session needs you.

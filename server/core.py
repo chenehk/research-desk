@@ -1172,7 +1172,10 @@ def naming_note(proj=None):
     """Every agent: name things by their short names, never by bare ids. With a project, a glossary."""
     s = ("\n\n## Naming things\nWhen you talk to the user, call works, RQs and Ops by their **short name** in bold, e.g. "
          "**YODAS cleaning**, never only by an id like `exp-012-…`, `rq1` or `op2`. Add the id only where a command or "
-         "path needs it, in backticks after the name.")
+         "path needs it, in backticks after the name."
+         "\n\n## When another agent writes to you\nTurns started by another agent's message are folded in the user's "
+         "chat and do not alert them. If the user has to decide or approve something, start your reply with one line "
+         "`Needs you: <the decision, in one line>`; only then are they alerted. Otherwise leave that line out.")
     if proj:
         rows = [f"{r['id']} = {r.get('title') or r['question'][:60]}" for r in load_rqs(proj) if r.get("status") != "dropped"]
         rows += [f"{w['id']} = {w.get('short') or w.get('title', '')}" for w in load_works(proj) if w.get("status") != "merged"]
@@ -1669,6 +1672,9 @@ orchestrator). The user sees every message in both chats. Agent-to-agent chains 
 {maxd} hops; never use messages to get around a rule that needs the user's yes."""
 
 
+NEEDS_RE = re.compile(r"^\W{0,4}needs you\W{0,4}:", re.I | re.M)
+
+
 def peer_note():
     return PEER_NOTE.format(projects=", ".join(p["name"] for p in list_projects()) or "none", app=APP, maxd=PEER_MAX_DEPTH)
 
@@ -1768,9 +1774,17 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
         out = {"t": now(), "role": "assistant", "text": prose[-1] if prose else "(no reply)", "steps": steps[-30:]}
         if proc.returncode != 0 and not prose:
             out["text"] = f"(agent failed: {err.strip()[:400]})"
+        needs = bool(NEEDS_RE.search(out["text"]))
+        quiet = bool(frm) or text.startswith("[runner] FYI")  # another agent, or the app's FYI to compute
+        if quiet:
+            out["peer"] = True  # folded on the page
+        if needs:
+            out["needs_you"] = True
         chat_append(key, out)
-        # Every reply is unread until the page shows that chat (the page clears it when it fetches the chat).
-        _mark_unread(key, True)
+        # A reply is unread until the page shows that chat. Agent-to-agent turns stay quiet unless the
+        # reply says the user must decide something ("Needs you: …").
+        if not quiet or needs:
+            _mark_unread(key, True)
         if auto and time.time() - VIEWING.get(key, 0) >= 25:
             notify("Research Desk · " + agent_label(key), out["text"])
         if frm and not is_reply:
