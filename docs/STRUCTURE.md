@@ -173,7 +173,7 @@ your edits on the Mac (picks, paper, RQs)
 ```
 
 **Compute page:** Jobs card on top (hold lines per cluster · GPU queue · every cluster's jobs, arrays grouped,
-work by short name, last 24 h of ended jobs), then one card per cluster, then COMPUTE.md.
+work by short name, jobs that did not complete in the last 24 h until redone), then one card per cluster, then COMPUTE.md.
 
 **A job's life:**
 ```

@@ -1219,7 +1219,13 @@ function jobsCardHTML() {
     });
   });
   const inq = new Set(live.map((j) => j.cid + ':' + j.id)), seen = new Set();
-  const ended = [...(jv.ended || [])].reverse().filter((e) => { const k = e.cluster + ':' + e.id; if (inq.has(k) || seen.has(k) || HOLD_JOB(e.name)) return false; seen.add(k); return true; });
+  // Ended (24 h): only jobs that did not complete, and only until a redo completes (same cluster, later, with the
+  // same name or a name that extends it, or the same work with a name sharing the prefix). COMPLETED ones are not shown.
+  const allEnded = [...(jv.ended || [])].reverse().filter((e) => { const k = e.cluster + ':' + e.id; if (inq.has(k) || seen.has(k) || HOLD_JOB(e.name)) return false; seen.add(k); return true; });
+  const okEnd = (e) => { const s = String(e.sacct || ''); const m = s.match(/^\d+ tasks: (.*)$/); return m ? m[1].split(', ').every((x) => / COMPLETED$/.test(x)) : /^COMPLETED\b/.test(s); };
+  const redone = (e) => allEnded.some((c) => c !== e && okEnd(c) && c.cluster === e.cluster && (c.t || '') > (e.t || '') && c.name && e.name
+    && (c.name === e.name || c.name.startsWith(e.name) || (e.work && c.work === e.work && c.project === e.project && (c.name.startsWith(e.name) || e.name.startsWith(c.name)))));
+  const ended = allEnded.filter((e) => !okEnd(e) && !redone(e));
   // GPU holds: one compact line per cluster. GPU queue: the jobs waiting for / running in the holds.
   const when = (s) => s && s !== 'N/A' ? String(s).slice(5, 16).replace('T', ' ') : '?';
   const hrs = (l) => { const m = String(l || '').match(/^(?:(\d+)-)?(\d+):(\d+)/); return m ? Math.round((+(m[1] || 0)) * 24 + +m[2] + +m[3] / 60) + ' h' : l; };
@@ -1241,12 +1247,12 @@ function jobsCardHTML() {
   gq.sort((a, b) => (QORD[a.state] ?? 2) - (QORD[b.state] ?? 2) || qsec(b.mtime) - qsec(a.mtime));
   const mins = (m) => m ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : '';
   const gqHTML = gq.length ? `<table class="tbl jobs"><tr><th>cluster</th><th>name</th><th>state</th><th>GPUs</th><th>limit</th><th>hold</th><th>rc</th></tr>${gq.map((e) => `<tr class="${['done', 'failed'].includes(e.state) ? 'jdim' : ''}"><td>${esc(e.cname)}</td><td class="mono wrap">${esc(e.name || '')}</td><td><b class="${e.state === 'failed' ? 'jbad' : ''}">${esc(e.state || '')}</b></td><td>${esc(e.gpus || '')}${e.gpu ? ' × ' + esc(String(e.gpu).toUpperCase()) : ''}</td><td class="mono">${mins(e.minutes)}</td><td class="mono">${esc(e.hold || '')}</td><td class="mono ${e.state === 'failed' ? 'jbad' : ''}">${['done', 'failed'].includes(e.state) ? esc(e.rc ?? '') : ''}</td></tr>`).join('')}</table>`
-    : '<div class="hint">GPU queue empty: holds release after 10 idle min</div>';
+    : '<div class="hint">GPU queue empty: holds release after 60 idle min</div>';
   const order = { running: 0, pending: 1, held: 2 };
   live.sort((a, b) => order[a.state] - order[b.state] || (a.tag ? 1 : 0) - (b.tag ? 1 : 0) || a.cid.localeCompare(b.cid));
   const n = (s) => live.filter((j) => j.state === s).length, nbad = ended.filter((e) => JOB_BAD.test(e.sacct || '')).length;
   const open = !!(S.cOpen || {}).jobs;
-  const sum = [`${n('running')} running`, `${n('pending')} pending`, n('held') ? `${n('held')} held` : '', ended.length ? `${ended.length} ended (24 h)` : ''].filter(Boolean).join(' · ')
+  const sum = [`${n('running')} running`, `${n('pending')} pending`, n('held') ? `${n('held')} held` : '', ended.length ? `${ended.length} not completed (24 h)` : ''].filter(Boolean).join(' · ')
     + (nbad ? ` · <span class="jbad">${nbad} failed</span>` : '');
   const tagHTML = (t) => t ? ` <span class="jtag ${t}">${t}</span>` : '';
   const row = (j) => `<tr class="${j.stale ? 'jdim' : ''}"><td>${esc(j.cid)}</td><td class="mono">${j.idTxt}</td><td class="mono wrap">${esc(j.name)}${tagHTML(j.tag)}</td><td>${wlink(j.work)}</td>
@@ -1257,7 +1263,7 @@ function jobsCardHTML() {
     <div class="cpsum" onclick="toggleCluster('jobs')" role="button" aria-expanded="${open}"><div class="cphead"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="caret">${open ? '▾' : '▸'}</span><b style="font-size:15px">Jobs</b><span class="hint">all clusters</span></div></div>
       <div class="cpcounts"><span>${sum}</span></div></div>
     ${open ? `${holdLines.join('')}<div class="kv" style="margin-top:6px">GPU queue</div>${gqHTML}<div class="kv" style="margin-top:6px">Jobs</div><div class="tblbox jobsbox"><table class="tbl jobs"><tr><th>cluster</th><th>job</th><th>name</th><th>work</th><th>state</th><th>GPUs</th><th>elapsed / limit</th><th>node · start</th></tr>
-      ${live.map(row).join('')}${ended.length ? `<tr><td colspan="8" class="kv" style="padding-top:8px">Ended in the last 24 h</td></tr>${ended.map(erow).join('')}` : ''}</table></div>` : ''}</article>`;
+      ${live.map(row).join('')}${ended.length ? `<tr><td colspan="8" class="kv" style="padding-top:8px">Did not complete (last 24 h, until redone)</td></tr>${ended.map(erow).join('')}` : ''}</table></div>` : ''}</article>`;
 }
 function renderComputeMech() {
   const el = $('#mech'); if (!el) return;
