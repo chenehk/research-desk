@@ -1306,12 +1306,45 @@ function jobsCardHTML() {
     return `<b>running</b> <span class="hint">in hold ${esc(e.hold || '')}${h && h.node ? ' on ' + esc(h.node) : ''}</span>`;
   };
   const gqWhere = (e) => {
-    if (e.state === 'pending') return '<span class="hint">next free hold or interactive slot</span>';
+    if (e.state === 'pending') return `<span class="hint">start ${esc(est[e.cid + ':' + e.name] || '?')}</span>`;
     if (e.via === 'interactive') { const j = ((S.clusters[e.cid] || {}).jobs || []).find((x) => x.id === String(e.hold)); return esc(j ? (j.partition + (j.state === 'RUNNING' ? ' · ' + j.reason : '')) : 'interactive'); }
     const h = holdsAll.find((x) => x.cid === e.cid && String(x.id) === String(e.hold)); return h ? esc((h.node || '') + ' · ' + PART_GPU(h.partition || '')) : '';
   };
-  const gqTime = (e) => e.state === 'pending' ? `waited ${ago(qsec(e.mtime))}` : (e.state === 'running' || e.state === 'interactive') ? `${ago(qsec(e.mtime))} / ${mins(e.minutes)}` : `limit ${mins(e.minutes)}`;
-  const gqHTML = gq.length ? `<table class="tbl jobs"><tr><th>cluster</th><th>job</th><th>state</th><th>GPUs</th><th>elapsed / limit</th><th>where</th></tr>${gq.map((e) => `<tr class="${['done', 'failed'].includes(e.state) ? 'jdim' : ''}"><td>${esc(e.cname)}</td><td class="wrap">${gqJob(e)}</td><td>${gqState(e)}</td><td>${esc(e.gpus || '')} × ${esc(String(e.gpu || 'any').toUpperCase())}</td><td class="mono">${gqTime(e)}</td><td class="mono wrap">${gqWhere(e)}</td></tr>`).join('')}</table>`
+  const span = (m) => m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + ' min' : ''}`.trim() : `${m} min`;
+  const runStart = (e) => { const s = qsec(e.mtime), el = (Date.now() / 1000 - s) / 60; return s && el >= 0 && el <= (e.minutes || 1e9) ? s : null; };  // older holds: mtime is the queue time
+  const gqTime = (e) => {
+    const lim = `limit ${mins(e.minutes)}`, exp = e.expect ? `~${span(e.expect)}` : '';
+    if (e.state === 'pending') return exp ? `${exp} (${lim})` : lim;
+    if (e.state === 'running' || e.state === 'interactive') { const s = runStart(e), el = s ? span(Math.round((Date.now() / 1000 - s) / 60)) : '?'; return exp ? `${el} / ${exp} (${lim})` : `${el} / ${mins(e.minutes)}`; }
+    return lim;
+  };
+  // Estimated start for pending entries: simulate each cluster's running holds. A hold takes an entry when it has
+  // enough free GPUs and at least limit + 5 min left; running entries end at start + (expect or limit).
+  const est = {};
+  const leftSec = (l) => { const m = String(l || '').match(/^(?:(\d+)-)?(\d+):(\d+):(\d+)$/); return m ? (+(m[1] || 0)) * 86400 + m[2] * 3600 + m[3] * 60 + +m[4] : 0; };
+  const stamp = (e) => { const m = String(e.name || '').match(/^(\d{8})-(\d{6})/); return m ? m[1] + m[2] : String(e.mtime || ''); };
+  Object.keys(S.cfg).forEach((cid) => {
+    const now = Date.now() / 1000, q = ((S.clusters[cid] || {}).gpuq || {}).queue || [];
+    const holds = (((S.clusters[cid] || {}).gpuq || {}).holds || []).filter((h) => h.state === 'RUNNING').map((h) => ({
+      id: String(h.id), type: PART_GPU(h.partition || '').toLowerCase(), cap: h.gpus || 4, free0: h.free, end: now + leftSec(h.left),
+      busy: q.filter((e) => e.state === 'running' && e.via !== 'interactive' && String(e.hold) === String(h.id)).map((e) => { const s = runStart(e); return { g: e.gpus || 1, end: (s || now) + 60 * (e.expect || e.minutes || 60) }; }) }));
+    const firstHold = (((S.clusters[cid] || {}).gpuq || {}).holds || []).filter((h) => h.state !== 'RUNNING' && h.start && h.start !== 'N/A').map((h) => h.start).sort()[0];
+    q.filter((e) => e.state === 'pending').sort((a, b) => stamp(a).localeCompare(stamp(b))).forEach((e) => {
+      const need = e.gpus || 1, lim = 60 * ((e.minutes || 60) + 5), ty = String(e.gpu || 'any').toLowerCase();
+      let best = null;
+      holds.filter((h) => ty === 'any' || h.type === ty).forEach((h) => {
+        const times = [now, ...h.busy.map((b) => b.end).filter((x) => x > now)].sort((a, b) => a - b);
+        for (const t0 of times) {
+          const used = h.busy.filter((b) => b.end > t0).reduce((a, b) => a + b.g, 0);
+          const free = t0 === now && h.free0 != null ? Math.min(h.free0, h.cap - used) : h.cap - used;
+          if (free >= need && h.end - t0 >= lim) { if (!best || t0 < best.t) best = { t: t0, h }; break; }
+        }
+      });
+      if (best) { best.h.busy.push({ g: need, end: best.t + 60 * (e.expect || e.minutes || 60) }); est[cid + ':' + e.name] = best.t <= now + 60 ? 'now (free GPU in a running hold)' : '~' + new Date(best.t * 1000).toTimeString().slice(0, 5) + ` in hold ${best.h.id}`; }
+      else est[cid + ':' + e.name] = `when a hold starts${firstHold ? ' (est. ' + when(firstHold) + ')' : ''}`;
+    });
+  });
+  const gqHTML = gq.length ? `<table class="tbl jobs"><tr><th>cluster</th><th>job</th><th>state</th><th>GPUs</th><th>time</th><th>where · est. start</th></tr>${gq.map((e) => `<tr class="${['done', 'failed'].includes(e.state) ? 'jdim' : ''}"><td>${esc(e.cname)}</td><td class="wrap">${gqJob(e)}</td><td>${gqState(e)}</td><td>${esc(e.gpus || '')} × ${esc(String(e.gpu || 'any').toUpperCase())}</td><td class="mono">${gqTime(e)}</td><td class="mono wrap">${gqWhere(e)}</td></tr>`).join('')}</table>`
     : '<div class="hint">GPU queue empty: holds release after 60 idle min</div>';
   const order = { running: 0, pending: 1, held: 2 };
   live.sort((a, b) => order[a.state] - order[b.state] || (a.tag ? 1 : 0) - (b.tag ? 1 : 0) || a.cid.localeCompare(b.cid));

@@ -85,7 +85,7 @@ Queue folders (shared /work, visible from login and compute nodes):
        └── holds/        hold logs + <id>.state (busy/free GPUs, read by the card)
 ```
 
-Commands on the login node: `gpuq add <script> --gpus N --minutes M [--gpu a40|a100] [--work <project>/<work-id>]` (each entry carries its work, shown as a link on the Jobs card), `gpuq ls`,
+Commands on the login node: `gpuq add <script> --gpus N --minutes M [--gpu a40|a100] [--work <project>/<work-id>] [--expect MIN]` (each entry carries its work, shown as a link on the Jobs card, and the worker's expected run time; `--minutes` is the hard limit), `gpuq ls`,
 `gpuq attach` (shell inside a hold), `gpuq holds` (restart a missing chain).
 
 #### 4. Babel
