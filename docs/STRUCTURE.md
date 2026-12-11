@@ -60,7 +60,19 @@ Page tabs:
   "◐ Open" (not done, no job in the queue), "✓ Done".
 - **Results**: concluded RQs and done Ops only.
 - **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.
+- **References**: papers behind directions/experiments you chose, each linked to its Reading Desk page and the
+  RQ/work it backs; **Resolve** once read (resolved ones fold below).
 - **Paper**, **Log**.
+
+A reference's life:
+```
+you + agent pick a direction/experiment (the agent names the paper it builds on)
+ └▶ agent: ref.py <p> add <url|slug> --why … --rq … --work …   (workers: outbox {"to": "ref", …})
+     ├▶ Reading Desk (localhost:8765): files the paper, tagged with the project (owsm / CTC / membership inference)
+     └▶ projects/<p>/references.json → References tab
+ └▶ agent opens the RQ or runs the experiment
+you read it → Resolve → folded list
+```
 
 Chat header: the current chat's line (its RQ/Op + open workers, or the orchestrator), then icons
 `👁 watch · ✋ come back · ▭ card · ⌄ all chats · A− A+ · focus`
@@ -79,6 +91,7 @@ Never by hand, never in `papers/…/explorations/`.
 ```
 <p>/
 ├── project.json paper.md log.md refs.bib   (Mac)
+├── references.json papers behind chosen directions (References tab), via tools/ref.py
 ├── rqs.json        RQs + Ops, via tools/rq.py (Mac): each with a short list of
 │                   current insights (+ their history) and free-text notes
 └── works/<id>/     (written by the work's cluster)
@@ -112,7 +125,7 @@ Mac  ~/Projects/research-desk/    (app repo)
 ├── knowledge/    kb.json: shared knowledge base (private repo only)
 ├── docs/         STRUCTURE.md (builder: this note) · COMPUTE.md (compute agent:
 │                 shown on the Compute page) · DECISIONS.md · SETUP.md
-├── tools/        ask.py rq.py work.py (new, merge) job.py kb.py move_works.py import_project.py
+├── tools/        ask.py rq.py work.py (new, merge) job.py kb.py ref.py move_works.py import_project.py
 │                 publish.py  (builds + pushes the public copy)
 ├── projects/<p>/ project clones (own repos)
 └── local/        app state, never committed (jobs.json: every work's Slurm jobs; wip.json, hand.json)

@@ -70,6 +70,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, core.jobs_load())
             if p == "/api/approvals":
                 return self.send(200, core.approvals())
+            if p == "/api/refs":
+                return self.send(200, {"refs": core.refs_load(q["project"]), "tag": core.reading_tag(q["project"])})
             if p == "/api/kb":
                 return self.send(200, core.kb_load())
             if p == "/api/wip":
@@ -129,6 +131,15 @@ class H(BaseHTTPRequestHandler):
                 if b.get("op") == "done":
                     return self.send(200, core.job_done(b["cluster"], b["id"], b.get("by", "")))
                 return self.send(200, core.job_add(b["cluster"], b["id"], b["work"], b.get("name", ""), b.get("report", ""), b.get("by", "")))
+            if p == "/api/ref":
+                op, pr = b.get("op", "add"), b["project"]
+                if op == "add":
+                    return self.send(200, core.ref_add(pr, b.get("src", ""), b.get("why", ""), b.get("rq"), b.get("work"), b.get("from", "")))
+                if op == "resolve":
+                    return self.send(200, core.ref_resolve(pr, b["id"], b.get("on", True)))
+                if op == "delete":
+                    return self.send(200, core.ref_delete(pr, b["id"]))
+                return self.send(400, {"error": "op is add, resolve or delete"})
             if p == "/api/kb":
                 op = b.get("op", "add")
                 if op == "add":

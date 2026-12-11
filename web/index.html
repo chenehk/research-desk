@@ -126,7 +126,8 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #D5D9DE;background:#fff;color:#2A3038;border-radius:7px;padding:5px 10px;font-size:12.5px;cursor:pointer;text-decoration:none}
 .btn:hover{background:#F4F5F7}.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .btn.go{background:#E5484D;border-color:#E5484D;color:#fff}.btn.go:hover{background:#D63B40}.btn.on{color:#9A5B00;border-color:#F2C46D;background:#FFF8E6}
-.jobsbox{max-height:55vh;overflow:auto}.kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
+.jobsbox{max-height:55vh;overflow:auto}.refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
+.kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
 .cpanel{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.cpanel.alert{border-color:#F3B4B6;box-shadow:inset 3px 0 0 #E5484D}
 .cphead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
@@ -291,14 +292,15 @@ async function loadProjects() {
 }
 async function loadProject() {
   localStorage.setItem('proj', S.proj);
-  S.P = await api('/api/project/' + S.proj);
+  if (S.refsProj !== S.proj) { S.refs = null; S.refsN = 0; S.refsProj = S.proj; }
+  S.P = await api('/api/project/' + S.proj); loadRefs().catch(() => {});
   S.chatKey = S.chatKey && S.chatKey.split(':')[1] === S.proj ? S.chatKey : lastChat(S.proj);
   if (S.page === 'project') { render(); refreshChat(S.chatKey); } else renderAgentPage();
 }
 async function pollProject() {
   // Keep the open project fresh: works finishing, new works, hand-backs (status.json), new RQs/Ops/ideas.
   if (S.page !== 'project' || !S.proj || document.hidden) return;
-  const proj = S.proj, P = await api('/api/project/' + proj);
+  const proj = S.proj; loadRefs().catch(() => {}); const P = await api('/api/project/' + proj);
   if (S.proj !== proj || !P || P.error) return;
   const sig = (x) => JSON.stringify([(x.works || []).map((w) => [w.id, w.status, w.short, w.title, (w.jobs || []).length]), x.rqs, x.ideas_md && x.ideas_md.length]);
   if (S.P && sig(P) === sig(S.P)) return;
@@ -505,8 +507,9 @@ function render() {
   setTimeout(syncURL, 0);
   if (S.page !== 'project') return renderAgentPage();
   const P = S.P;
-  $('#hdr').innerHTML = `<nav class="tabs" style="margin-top:0">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${tabUnread(id) ? NEW : ''}</button>`).join('')}</nav>`;
+  $('#hdr').innerHTML = `<nav class="tabs" style="margin-top:0">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['refs', 'References' + (S.refsN ? ' (' + S.refsN + ')' : '')], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${tabUnread(id) ? NEW : ''}</button>`).join('')}</nav>`;
   if (['works', 'results', 'ideas'].includes(S.tab)) return renderWorks();
+  if (S.tab === 'refs') return renderRefs();
   if (S.tab === 'paper') return renderPaper();
   if (S.tab === 'log') return ($('#view').innerHTML = `<div class="content"><div class="card md" style="max-height:none;flex:1">${md(P.log || '(see log.md)', '')}</div></div>`, loadLog());
 }
@@ -578,6 +581,35 @@ function fitPanes() {
   document.documentElement.style.setProperty('--paneh', Math.max(420, innerHeight - v.offsetTop) + 'px');
 }
 addEventListener('resize', fitPanes);
+// References: papers behind directions/experiments the user chose (projects/<p>/references.json). Each links to
+// its Reading Desk page and to the RQ/Op or work it backs; Resolve once read and digested (resolved ones fold).
+async function loadRefs() {
+  const r = await api('/api/refs?project=' + S.proj); if (r.error) return;
+  S.refs = r.refs || []; S.refsTag = r.tag; const n = S.refs.filter((x) => x.status !== 'resolved').length;
+  if (n !== S.refsN) { S.refsN = n; if (S.page === 'project' && S.tab !== 'refs') render(); }
+  if (S.page === 'project' && S.tab === 'refs') renderRefs(true);
+}
+function renderRefs(fresh) {
+  if (!fresh) { loadRefs(); if (!S.refs) return splitView('<div class="hint">Loading…</div>'); }
+  const rs = S.refs || [], open = rs.filter((r) => r.status !== 'resolved').reverse(), done = rs.filter((r) => r.status === 'resolved').reverse();
+  const rdLink = (r) => r.slug ? `<a href="http://localhost:8765/#paper=${encodeURIComponent(r.slug)}" target="_blank" rel="noopener" title="Open on the Reading Desk">${esc(r.title || r.slug)}</a>`
+    : r.status === 'adding' ? `<span>${esc(r.url || '')}</span> <span class="hint">· being added to the Reading Desk…</span>`
+    : `<span>${esc(r.url || '')}</span> <span class="jbad">· ${esc(r.note || 'not added')}</span>`;
+  const to = (r) => [r.rq && itemById(r.rq) ? `<a href="#" onclick="S.tab='works';S.openRq='${r.rq}';S.open=null;render();return false">${esc(itemName(itemById(r.rq)))}</a>` : '',
+    r.work ? (() => { const w = (S.P.works || []).find((x) => x.id === r.work); return w ? `<a href="#" onclick="S.tab='works';S.open='${r.work}';S.openRq=null;render();return false">${esc(workName(w))}</a>` : ''; })() : '',
+    ...(r.also || []).map((a) => a.rq && itemById(a.rq) ? esc(itemName(itemById(a.rq))) : a.work ? esc(workName((S.P.works || []).find((x) => x.id === a.work) || { id: a.work })) : '')].filter(Boolean).join(', ');
+  const who = (f) => { const p = String(f || '').split(':'); if (p[0] === 'orch') return 'orchestrator'; if (p[0] === 'rq') return (itemById(p[2]) && itemName(itemById(p[2]))) || p[2]; if (p[0] === 'work') { const w = (S.P.works || []).find((x) => x.id === p[2]); return w ? workName(w) : p[2]; } return f || 'you'; };
+  const item = (r, resolved) => `<div class="refrow ${resolved ? 'jdim' : ''}"><div style="flex:1;min-width:0"><div>${rdLink(r)}</div>
+      ${r.why ? `<div style="font-size:13px">${esc(r.why)}</div>` : ''}
+      <div class="hint" style="font-size:11.5px">${to(r) ? 'for ' + to(r) + ' · ' : ''}${esc(who(r.from))} · ${esc((r.t || '').slice(0, 10))}${resolved && r.resolved ? ' · resolved ' + esc(r.resolved.slice(0, 10)) : ''}</div></div>
+    <span style="display:flex;gap:4px;flex:none">${r.slug || resolved ? `<button class="btn" onclick="resolveRef(${r.id}, ${!resolved})">${resolved ? 'Reopen' : 'Resolve'}</button>` : ''}${r.status === 'failed' ? `<button class="ghost" title="Remove" onclick="delRef(${r.id})">×</button>` : ''}</span></div>`;
+  splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px">References</h2><span class="hint">Reading Desk tag: ${esc(S.refsTag || '')}</span></div>
+    <div class="hint">Papers behind the directions and experiments you chose. Agents add them (they go to the Reading Desk with this project's tag); resolve one once you've read and digested it.</div>
+    ${open.length ? open.map((r) => item(r, false)).join('') : '<div class="hint" style="margin-top:8px">Nothing to read right now.</div>'}
+    ${done.length ? `<details><summary class="sec" style="cursor:pointer">Resolved (${done.length})</summary>${done.map((r) => item(r, true)).join('')}</details>` : ''}`);
+}
+async function resolveRef(id, on) { const r = await api('/api/ref', { project: S.proj, op: 'resolve', id, on }); if (r.error) return alert(r.error); loadRefs(); }
+async function delRef(id) { if (!confirm('Remove this reference?')) return; await api('/api/ref', { project: S.proj, op: 'delete', id }); loadRefs(); }
 function splitView(left) {
   $('#view').innerHTML = `<div class="content split" style="${S.chatw ? '--chatw:' + S.chatw : ''}"><section class="col" id="pcol">${left}</section>
     <div class="splitter" title="Drag to resize the chat" onmousedown="startSplit(event)"></div><section class="card chat" id="mainchat"></section></div>`;

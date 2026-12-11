@@ -323,6 +323,10 @@ def poll_all():
     wjson(CLUSTER_STATE, out)
     check_gateways(out)
     check_tracked(out)
+    try:
+        check_refs()
+    except Exception:
+        pass
     check_approvals()
     return out
 
@@ -1184,7 +1188,7 @@ def agent_spec(key):
         proj = rest[0]
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": "orchestrator",
                 "prompt": role_prompt("orchestrator", project=proj, app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*)"}
     if kind == "rq":
         proj, rid = rest
         r = rq_get(proj, rid) or {}
@@ -1194,7 +1198,7 @@ def agent_spec(key):
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": role,
                 "prompt": role_prompt(role, project=proj, rq=rid, question=r.get("question", ""), app=APP) + peer_note(),
                 "tools": f"Read,Grep,Glob,Edit,Write,Bash(ssh:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(ls:*),"
-                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*)"}
+                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*)"}
     if kind == "work":
         proj, wid = rest
         w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
@@ -1217,11 +1221,175 @@ def agent_spec(key):
                 "tools": "Bash,Read,Edit,Write,Glob,Grep"}
     if kind == "compute":
         return {"where": "local", "cwd": APP, "role": "compute", "prompt": role_prompt("compute", app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*)"}
     if kind == "builder":
         return {"where": "local", "cwd": APP, "role": "builder", "prompt": role_prompt("builder", app=APP) + peer_note(),
                 "tools": "Read,Grep,Glob,Edit,Write,Bash"}
     raise ValueError(key)
+
+
+# ---------------------------------------------------------------- references (with the Reading Desk)
+#
+# projects/<p>/references.json (project repo, Mac-owned): papers behind a direction or an experiment the user
+# chose. Each: id, url, slug (the Reading Desk paper), title, why, rq, work, from, t, status adding|open|resolved|failed.
+# Adding one queues the paper on the Reading Desk (localhost:8765, its own app) with the project's tag; the
+# Reading Desk files it (a few minutes), then the app tags it and fills slug/title. The user resolves an
+# entry once read and digested; resolved ones fold on the References tab.
+
+READINGS = os.path.expanduser("~/Readings")
+RD_URL = "http://127.0.0.1:8765"
+RD_PAPERS = os.path.join(READINGS, "_desk", "local", "db", "papers")
+
+
+def refs_path(proj):
+    return os.path.join(PROJECTS, proj, "references.json")
+
+
+def refs_load(proj):
+    return rjson(refs_path(proj), []) or []
+
+
+def _refs_save(proj, rs):
+    wjson(refs_path(proj), rs)
+
+
+def reading_tag(proj):
+    """The Reading Desk project tag for a project: settings reading_tags, else the existing tag whose name starts
+    the project's name (owsm_v5 -> owsm, ctc -> CTC), else the project name (the Reading Desk adds it)."""
+    m = (settings().get("reading_tags") or {}).get(proj)
+    if m:
+        return m
+    try:
+        tags = (rjson(os.path.join(READINGS, "_desk", "local", "db", "meta", "projects.json"), {}) or {}).get("list") or []
+    except Exception:
+        tags = []
+    base = proj.split("_")[0].lower()
+    return next((x for x in tags if x.lower() == base or x.lower() == proj.lower()), proj)
+
+
+def _rd(path, body=None):
+    """Call the Reading Desk's API with its per-run token (read from its page)."""
+    import urllib.request
+    html = urllib.request.urlopen(RD_URL + "/", timeout=10).read().decode("utf-8", "replace")
+    m = re.search(r"__DESK_TOKEN=(\"[^\"]+\")", html)
+    if not m:
+        raise RuntimeError("the Reading Desk page has no token (is it running? `~/Readings/_desk/desk.sh`)")
+    tok = json.loads(m.group(1))
+    req = urllib.request.Request(RD_URL + path, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Content-Type": "application/json", "X-Desk-Token": tok})
+    return json.loads(urllib.request.urlopen(req, timeout=20).read() or b"{}")
+
+
+def _rd_paper(slug):
+    return rjson(os.path.join(RD_PAPERS, slug + ".json"), None) if slug and re.match(r"^[\w.-]+$", slug) else None
+
+
+def _rd_tag(proj, slug):
+    meta = _rd_paper(slug) or {}
+    tags = list(meta.get("projects") or [])
+    tag = reading_tag(proj)
+    if tag not in tags:
+        _rd("/api/write", {"op": "update", "path": f"papers/{slug}", "data": {"projects": tags + [tag]}})
+    return meta
+
+
+def ref_add(proj, src, why="", rq=None, work=None, frm=""):
+    """src: a URL (queued on the Reading Desk) or the slug of a paper already there."""
+    src = (src or "").strip()
+    if not src:
+        raise ValueError("give a paper URL or a Reading Desk slug")
+    if rq and not rq_get(proj, rq):
+        raise ValueError(f"no RQ/Op {rq} in {proj}")
+    if work and not os.path.exists(os.path.join(PROJECTS, proj, "works", work, "work.json")):
+        raise ValueError(f"no work {work} in {proj}")
+    with _lock:
+        rs = refs_load(proj)
+        same = next((r for r in rs if src in (r.get("url"), r.get("slug"))), None)
+        if same:  # the same paper again: link the new RQ/work to it instead of a second entry
+            for k, v in (("rq", rq), ("work", work)):
+                if v and v != same.get(k):
+                    same.setdefault("also", []).append({k: v, "why": why, "from": frm, "t": now()})
+            _refs_save(proj, rs)
+            return {**same, "duplicate": True}
+        e = {"id": max([r["id"] for r in rs] or [0]) + 1, "why": why.strip(), "rq": rq, "work": work, "from": frm,
+             "t": now(), "status": "adding"}
+        meta = _rd_paper(src)
+        if meta:
+            e.update(slug=src, title=meta.get("short") or meta.get("title") or src, status="open")
+        elif re.match(r"^https?://", src):
+            e["url"] = src
+        else:
+            raise ValueError(f"{src} is neither a URL nor a paper on the Reading Desk")
+        rs.append(e)
+        _refs_save(proj, rs)
+    if e.get("slug"):
+        try:
+            _rd_tag(proj, e["slug"])
+        except Exception as ex:
+            e["note"] = f"tag not set: {ex}"
+    else:
+        try:
+            r = _rd("/api/write", {"op": "add", "path": "requests",
+                                   "data": {"category": "undefined", "url": e["url"], "status": "queued", "createdAt": datetime.now().isoformat()}})
+            _ref_set(proj, e["id"], req=r.get("id"))
+        except Exception as ex:
+            _ref_set(proj, e["id"], status="failed", note=f"Reading Desk: {ex}")
+    threading.Thread(target=mac_sync, args=(proj,), daemon=True).start()
+    return next(r for r in refs_load(proj) if r["id"] == e["id"])
+
+
+def _ref_set(proj, rid, **kw):
+    with _lock:
+        rs = refs_load(proj)
+        for r in rs:
+            if r["id"] == rid:
+                r.update(kw)
+        _refs_save(proj, rs)
+
+
+def ref_resolve(proj, rid, on=True):
+    _ref_set(proj, int(rid), status="resolved" if on else "open", resolved=now() if on else None)
+    threading.Thread(target=mac_sync, args=(proj,), daemon=True).start()
+    return next(r for r in refs_load(proj) if r["id"] == int(rid))
+
+
+def ref_delete(proj, rid):
+    with _lock:
+        rs = [r for r in refs_load(proj) if r["id"] != int(rid)]
+        _refs_save(proj, rs)
+    return {"deleted": rid}
+
+
+def check_refs():
+    """Papers queued on the Reading Desk: once filed, tag them with the project and fill slug and title."""
+    for p in list_projects():
+        for r in [x for x in refs_load(p["name"]) if x.get("status") == "adding" and x.get("req")]:
+            try:
+                d = (_rd(f"/api/doc?path=requests/{r['req']}") or {})
+                d = d.get("data") or d
+            except Exception:
+                continue
+            if d.get("status") == "done" and d.get("slug"):
+                meta = {}
+                try:
+                    meta = _rd_tag(p["name"], d["slug"])
+                except Exception as ex:
+                    _ref_set(p["name"], r["id"], note=f"tag not set: {ex}")
+                _ref_set(p["name"], r["id"], slug=d["slug"], title=meta.get("short") or d.get("title") or d["slug"], status="open")
+                threading.Thread(target=mac_sync, args=(p["name"],), daemon=True).start()
+            elif d.get("status") in ("failed", "dismissed"):
+                _ref_set(p["name"], r["id"], status="failed", note=d.get("note") or d.get("status"))
+
+
+def ref_note(proj):
+    """The references part of orchestrator / RQ / worker instructions."""
+    return ("\n\n## References (the References tab)\nWhen you suggest a direction or an experiment, say which paper it builds on "
+            "(a similar approach, or earlier work on the same problem). When the user chooses it: record the paper with "
+            f"`python3 {APP}/tools/ref.py {proj} add <url-or-reading-desk-slug> --why \"<what we take from it, one line>\" "
+            "[--rq <rq/op id>] [--work <work id>]` (workers: an outbox line "
+            "`{\"to\": \"ref\", \"url\": \"…\", \"text\": \"<why>\", \"rq\": \"…\"}`). It adds the paper to the Reading Desk "
+            "with this project's tag and lists it on the References tab, linked to the RQ/work; then open the RQ or "
+            "run the experiment as agreed. The user reads it and marks it resolved there.")
 
 
 # ---------------------------------------------------------------- shared knowledge base
@@ -1342,7 +1510,7 @@ def _with_naming(spec_fn):
         spec = spec_fn(key)
         parts = key.split(":")
         proj = parts[1] if parts[0] in ("orch", "rq", "work") and len(parts) > 1 else None
-        spec["prompt"] = spec["prompt"] + naming_note(proj) + kb_note(key)
+        spec["prompt"] = spec["prompt"] + naming_note(proj) + (ref_note(proj) if proj else "") + kb_note(key)
         return spec
     return inner
 
@@ -1428,6 +1596,13 @@ def deliver_outbox(key, spec, depth=0):
             continue
         to, text, fyi = str(m.get("to") or "").strip(), str(m.get("text") or "").strip(), bool(m.get("fyi"))
         if not text:
+            continue
+        if to == "ref":
+            try:
+                r = ref_add(proj, m.get("url") or m.get("slug") or "", text, m.get("rq"), m.get("work") or wid, frm=key)
+                chat_append(key, {"t": now(), "role": "system", "text": f"→ reference [{r['id']}]: {r.get('title') or r.get('url')} ({r['status']})"})
+            except Exception as ex:
+                chat_append(key, {"t": now(), "role": "system", "text": f"(reference not added: {ex})"})
             continue
         if to == "kb":
             try:
