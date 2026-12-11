@@ -327,7 +327,7 @@ def jobs_view():
                 ended.append({"t": e["t"], "cluster": e.get("cluster"), "id": str(e["job"]), "name": e.get("name", ""),
                               "sacct": e.get("sacct", ""), "short": short.get((e.get("project"), e.get("work")), ""),
                               "project": e.get("project", ""), "work": e.get("work", "")})
-    return {"registered": reg, "ended": ended}
+    return {"registered": reg, "ended": ended, "works": {f"{p}/{w}": s for (p, w), s in short.items()}}
 
 
 def poll_all():
