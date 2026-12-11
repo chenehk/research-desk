@@ -1,6 +1,6 @@
 ### How compute works
 
-*Kept up to date by the compute agent. Last change: 2026-12-11 (interactive queue entries move to done/failed when their job ends).*
+*Kept up to date by the compute agent. Last change: 2026-12-11 (a GPU-queue entry's end wakes its work's worker; entries carry work and expected time).*
 
 "GPUs available" on a card = free GPUs in your running holds + what ONE interactive job could get now
 (the best single interactive partition, 0 if you already have an interactive job).
@@ -127,6 +127,12 @@ agent saying "the user approved" never does.
    │
    └── squeue failed, or sacct says PENDING / RUNNING / UNKNOWN ─► wait, check again next poll
          (the card turns amber: "queue read failed: showing the last list")
+
+ GPU-queue entry moves to done/ or failed/ (no Slurm id of its own)
+   │
+   └── next poll: gpuq json "ended" list ─► new entry ─► its work's worker woken
+            (label, rc, hold, end time, log; one message per work)
+            rc ≠ 0 or no work ─► one-line FYI to the compute agent
 ```
 
 #### 7. Rules the compute agent follows

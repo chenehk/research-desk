@@ -186,7 +186,8 @@ compute: sbatch → job.py add <cluster> <id> --work <p>/<work>   (or the worker
     an array = one job) → worker analyses → short message to you (unread dot)
     · failed? compute gets a one-line FYI · app was stopped? checked on the next start
     · already checked (compute `job.py done`, or the worker gave it a final state)? no message
-GPU-queue entries (no Slurm id): gpuq json's 'ended' list → same wake-up for the entry's work
+GPU-queue entries (no Slurm id): listed on the work's card (pending/running/done, hold, log) and count as
+    Running; gpuq json's 'ended' list → same wake-up for the entry's work
     (one message per work); rc ≠ 0 or no work → one-line FYI to compute; seen keys in local/gpuq_seen.json
 ```
 

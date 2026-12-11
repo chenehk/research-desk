@@ -563,7 +563,8 @@ async function loadLog() { const r = await fetch(`/files/${S.proj}/log.md`); con
 const ACTIVE = ['running', 'planned', 'handed-back', 'queued'];
 const JOB_LIVE = (j) => {
   if (!j || typeof j !== 'object') return false;
-  // live = really in a Slurm queue. Planned entries without a Slurm id never count.
+  // live = really in a Slurm queue, or a GPU-queue entry that is pending/running. Planned entries never count.
+  if (j.gpuq) return !!j.live;
   const id = String(j.slurm_id || ''); if (!id) return false;
   const cs = S.clusters[j.cluster || 'delta'];
   if (cs && cs.state === 'connected') return (cs.jobs || []).some((q) => q.id === id || q.id.startsWith(id + '_'));
@@ -751,7 +752,10 @@ function setChat(key) {
   S.chatKey = key; setTimeout(sendViewing, 0); const m = JSON.parse(localStorage.getItem('lastChat') || '{}'); m[S.proj] = key; localStorage.setItem('lastChat', JSON.stringify(m));
   renderWorks(); refreshChat(key);
 }
-function jobRow(j) { return `<div class="mono" style="font-size:12px">${esc(j.name || '')}  ${esc(j.cluster || '')}/${esc(j.partition || '')}  ${esc(j.slurm_id || '–')}  <b>${esc(j.state || '')}</b>${j.gpus ? '  ' + j.gpus + ' GPU' : ''}</div>`; }
+function jobRow(j) {
+  if (j.gpuq) return `<div class="mono" style="font-size:12px">${esc(j.name || j.gpuq)}  ${esc(j.cluster || '')}/GPU queue${j.via === 'interactive' ? ' (interactive)' : ''}  ${j.hold ? (j.via === 'interactive' ? 'job ' : 'hold ') + esc(j.hold) : ''}  <b>${esc(j.state || '')}</b>${j.log ? `  <span class="hint" title="${esc(j.log)}">log ${esc(String(j.log).split('/').pop())}</span>` : ''}</div>`;
+  return `<div class="mono" style="font-size:12px">${esc(j.name || '')}  ${esc(j.cluster || '')}/${esc(j.partition || '')}  ${esc(j.slurm_id || '–')}  <b>${esc(j.state || '')}</b>${j.gpus ? '  ' + j.gpus + ' GPU' : ''}</div>`;
+}
 function codeList(d) { const c = d.code; return Array.isArray(c) ? c : c && typeof c === 'object' && Object.keys(c).length ? [{ role: 'runs', ...c }] : []; }
 function codeWarn(d) {
   const runs = codeList(d).filter((c) => (c.role || 'runs') === 'runs');

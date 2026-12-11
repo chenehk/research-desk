@@ -464,6 +464,35 @@ def job_done(cluster, sid, by=""):
     return j
 
 
+def gpuq_jobs(proj, wid):
+    """This work's GPU-queue entries (they have no Slurm id: they run inside a shared 4-GPU hold), from the last poll."""
+    out, work = [], f"{proj}/{wid}"
+    for cid, st in (rjson(CLUSTER_STATE, {}) or {}).items():
+        q = (st or {}).get("gpuq") or {}
+        for e in list(q.get("queue") or []) + list(q.get("ended") or []):
+            if str(e.get("work") or "") != work:
+                continue
+            state = e.get("state", "")
+            out.append({"gpuq": re.sub(r"^\d+-", "", str(e.get("name") or e.get("label") or "")), "name": e.get("label") or e.get("name"),
+                        "cluster": cid, "state": state + (f" rc={e.get('rc')}" if state in ("done", "failed") and str(e.get("rc", "")) != "" else ""),
+                        "hold": e.get("hold"), "log": e.get("log"), "via": e.get("via"), "live": state in ("pending", "running", "interactive"),
+                        "t": e.get("ended") or e.get("mtime")})
+    return out
+
+
+def _work_jobs(proj, wid, recorded):
+    """A work's jobs for the page: the app's Slurm job list, its GPU-queue entries, then what the worker recorded."""
+    mine = [{"slurm_id": j["id"], "cluster": j["cluster"], "name": j.get("name", ""), "state": j.get("final") or j["state"],
+             "desk": True} for j in jobs_of(proj, wid)]
+    gq = gpuq_jobs(proj, wid)
+    have = {(m["cluster"], m["slurm_id"]) for m in mine}
+    gqk = {g["gpuq"] for g in gq}
+    rest = [x for x in (recorded or []) if isinstance(x, dict)
+            and (x.get("cluster", "delta"), str(x.get("slurm_id") or "").split("_")[0]) not in have
+            and not (x.get("gpuq") and str(x["gpuq"]) in gqk)]
+    return mine + gq + rest
+
+
 def jobs_of(proj, wid):
     return [j for j in jobs_load() if j.get("project") == proj and j.get("work") == wid]
 
@@ -804,10 +833,7 @@ def work_detail(proj, wid):
     runner = ""
     if os.path.exists(os.path.join(d, "runner_report.md")):
         runner = open(os.path.join(d, "runner_report.md")).read()[-6000:]
-    mine = [{"slurm_id": j["id"], "cluster": j["cluster"], "name": j.get("name", ""), "state": j.get("final") or j["state"],
-             "desk": True} for j in jobs_of(proj, wid)]
-    have = {(mj["cluster"], mj["slurm_id"]) for mj in mine}
-    w = {**w, "jobs": mine + [x for x in (w.get("jobs") or []) if not (isinstance(x, dict) and (x.get("cluster", "delta"), str(x.get("slurm_id") or "").split("_")[0]) in have)]}
+    w = {**w, "jobs": _work_jobs(proj, wid, w.get("jobs"))}
     return {**w, "report": report, "runner_report": runner, "tables": res.get("tables") or {},
             "metrics": res.get("metrics") or {}, "figures": figs,
             "summary": res.get("summary") or {}, "artifact": res.get("artifact") or None}
@@ -823,10 +849,7 @@ def project_detail(proj):
         d = os.path.join(base, "works", w["id"])
         res = rjson(os.path.join(d, "results.json"), {}) or {}
         nfig = len([f for f in os.listdir(os.path.join(d, "figs")) if f.endswith(".png")]) if os.path.isdir(os.path.join(d, "figs")) else 0
-        mine = [{"slurm_id": j["id"], "cluster": j["cluster"], "name": j.get("name", ""), "state": j.get("final") or j["state"],
-                 "desk": True} for j in jobs_of(proj, w["id"])]
-        have = {(mj["cluster"], mj["slurm_id"]) for mj in mine}
-        w = {**w, "jobs": mine + [x for x in (w.get("jobs") or []) if not (isinstance(x, dict) and (x.get("cluster", "delta"), str(x.get("slurm_id") or "").split("_")[0]) in have)]}
+        w = {**w, "jobs": _work_jobs(proj, w["id"], w.get("jobs"))}
         works.append({k: w.get(k) for k in ("id", "title", "question", "status", "section", "kind", "workspace", "code", "jobs", "claims", "agent", "conclusion", "short", "merged_into")}
                      | {"n_tables": len(res.get("tables") or {}), "n_figs": nfig})
     paper = open(os.path.join(base, "paper.md")).read() if os.path.exists(os.path.join(base, "paper.md")) else ""
@@ -1078,7 +1101,10 @@ def _merge_jobs(old, new, cluster):
     for j in new if isinstance(new, list) else []:
         j = {"slurm_id": str(j)} if not isinstance(j, dict) else dict(j)
         sid = str(j.get("slurm_id") or "")
-        hit = next((o for o in out if sid and str(o.get("slurm_id") or "") == sid), None)
+        gq = str(j.get("gpuq") or "")
+        hit = (next((o for o in out if sid and str(o.get("slurm_id") or "") == sid), None) if sid else
+               next((o for o in out if gq and str(o.get("gpuq") or "") == gq), None) if gq else
+               next((o for o in out if not o.get("slurm_id") and not o.get("gpuq") and j.get("name") and o.get("name") == j.get("name")), None))
         if hit:
             hit.update({k: v for k, v in j.items() if v not in ("", None)})
         else:
