@@ -925,30 +925,43 @@ function chatTitle(key) {
   return key === 'compute' ? 'Compute agent' : 'Builder agent';
 }
 function renderChat(el, key, withPills) {
+  // Only the parts that changed are redrawn: the header, the messages, the attachment list. The message box is
+  // built once per chat and never replaced (so typing, IME and undo are not disturbed), and folds you opened stay open.
   if (!el) return;
   const c = S.chats[key] || { messages: [] }; const spec = c.spec || {};
   const att = S.attach[key] || [];
-  const prev = $('.msgs', el), ta = $('textarea', el);
-  // 'stick' = the user is following the end of this chat; remembered per chat from scroll events, so resizing the
-  // input box (which shrinks the message pane without a scroll event) does not count as scrolling away.
   S.stick = S.stick || {};
-  const keep = prev && el.dataset.key === key ? { top: prev.scrollTop, bottom: S.stick[key] !== false } : null;
-  const foc = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
-  el.dataset.key = key;
   const tools = `<div class="ctools">${withPills ? chatHeadIcons(key) : ''}<button title="Smaller text" aria-label="Smaller text" onclick="chatSize(-1)">A−</button><button title="Larger text" aria-label="Larger text" onclick="chatSize(1)">A+</button>${S.focus === key ? `<button title="Exit focus (Esc)" aria-label="Exit focus" onclick="focusChat(null)"><svg viewBox="0 0 16 16"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg></button>` : `<button title="Focus: read this chat full screen" aria-label="Focus chat" onclick="focusChat('${key}')"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>`}</div>`;
-  el.innerHTML = `<div class="chathead" title="${spec.where ? 'runs ' + (spec.where === 'local' ? 'on this Mac' : 'on ' + esc(spec.where)) + ' in ' + esc(spec.cwd || '') : ''}"><div class="top">${withPills ? `<div>${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
-      ${c.busy ? `<div class="hint" style="display:flex;align-items:center;gap:8px"><b>working…</b><button class="stopbtn" title="Stop this turn (queued messages to this agent are dropped too)" onclick="stopTurn('${key}', this)">■ Stop</button></div>` : ''}</div>
-    <div class="msgs">${chatHTML(c.messages)}${c.partial && c.partial.text ? `<div class="ag" style="opacity:.75"><div class="chatmd">${md(c.partial.text, null, true)}</div></div>` : ''}${!c.messages.length ? `<div class="hint">No messages yet.</div>` : ''}</div>
-    <div class="composer"><div class="grip" title="Drag up or down to resize the message box" onmousedown="startGrip(event)"></div>${att.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#FFF7D6;border:1px solid #F2D675;border-radius:6px;padding:5px 8px"><span class="mono" style="font-size:11px">${esc(a.label)}</span><button aria-label="Remove attachment" onclick="S.attach['${key}'].splice(${i},1);rerenderChats()" style="border:0;background:transparent">×</button></div>`).join('')}
-      <div class="row"><textarea aria-label="Message" placeholder="Message ${esc(chatTitle(key))}…  (Enter sends, Shift+Enter new line)" oninput="S.drafts['${key}']=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat('${key}')}">${esc(S.drafts[key] || '')}</textarea><button class="send" onclick="sendChat('${key}')">Send</button></div></div>`;
+  const head = `<div class="top">${withPills ? `<div>${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
+      ${c.busy ? `<div class="hint" style="display:flex;align-items:center;gap:8px"><b>working…</b><button class="stopbtn" title="Stop this turn (queued messages to this agent are dropped too)" onclick="stopTurn('${key}', this)">■ Stop</button></div>` : ''}`;
+  const msgs = `${chatHTML(c.messages)}${c.partial && c.partial.text ? `<div class="ag" style="opacity:.75"><div class="chatmd">${md(c.partial.text, null, true)}</div></div>` : ''}${!c.messages.length ? `<div class="hint">No messages yet.</div>` : ''}`;
+  const atts = att.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#FFF7D6;border:1px solid #F2D675;border-radius:6px;padding:5px 8px"><span class="mono" style="font-size:11px">${esc(a.label)}</span><button aria-label="Remove attachment" onclick="S.attach['${key}'].splice(${i},1);rerenderChats()" style="border:0;background:transparent">×</button></div>`).join('');
+  const same = el.dataset.key === key && $('.composer', el);
+  if (!same) {
+    el.dataset.key = key; el._head = el._msgs = el._atts = null;
+    el.innerHTML = `<div class="chathead"></div><div class="msgs"></div>
+    <div class="composer"><div class="grip" title="Drag up or down to resize the message box" onmousedown="startGrip(event)"></div><div class="atts"></div>
+      <div class="row"><textarea aria-label="Message" placeholder="Message ${esc(chatTitle(key))}…  (Enter sends, Shift+Enter new line)" oninput="S.drafts['${key}']=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();sendChat('${key}')}">${esc(S.drafts[key] || '')}</textarea><button class="send" onclick="sendChat('${key}')">Send</button></div></div>`;
+    const tx = $('textarea', el); S.taH = S.taH || localStorage.getItem('taH');
+    if (S.taH) tx.style.height = S.taH;  // size the input first: it changes how tall the message area is
+  }
+  const hd = $('.chathead', el);
+  hd.title = spec.where ? 'runs ' + (spec.where === 'local' ? 'on this Mac' : 'on ' + spec.where) + ' in ' + (spec.cwd || '') : '';
+  if (el._head !== head) { hd.innerHTML = head; el._head = head; }
+  if (el._atts !== atts) { $('.atts', el).innerHTML = atts; el._atts = atts; }
   const m = $('.msgs', el);
-  const tx = $('textarea', el); S.taH = S.taH || localStorage.getItem('taH');
-  if (S.taH) tx.style.height = S.taH;  // size the input first: it changes how tall the message area is
-  if (keep && !keep.bottom) { m.scrollTop = keep.top; if (S.chats[key] && S.chats[key].busy) m.insertAdjacentHTML('beforeend', `<button class="jump" onclick="this.parentNode.scrollTop=this.parentNode.scrollHeight">↓ new text below</button>`); }
-  else m.scrollTop = m.scrollHeight;
+  if (el._msgs !== msgs) {
+    const top = m.scrollTop, follow = !same || S.stick[key] !== false;
+    m.innerHTML = msgs; el._msgs = msgs;
+    if (follow) m.scrollTop = m.scrollHeight;
+    else { m.scrollTop = top; if (c.busy) m.insertAdjacentHTML('beforeend', `<button class="jump" onclick="this.parentNode.scrollTop=this.parentNode.scrollHeight">↓ new text below</button>`); }
+  }
   m.onscroll = () => { S.stick[key] = m.scrollHeight - m.scrollTop - m.clientHeight < 40; };
-  if (foc) { tx.focus(); tx.setSelectionRange(foc[0], foc[1]); }
 }
+// Folds you open in a chat stay open across refreshes (keyed by the message's time).
+S.openDet = new Set();
+function detToggle(d) { const k = d.dataset.k; if (!k) return; if (d.open) S.openDet.add(k); else S.openDet.delete(k); }
+function detAttr(k) { return `data-k="${k}" ontoggle="detToggle(this)" ${S.openDet.has(k) ? 'open' : ''}`; }
 function startGrip(e) {
   const g = e.currentTarget, tx = $('textarea', g.parentNode), y0 = e.clientY, h0 = tx.offsetHeight; g.classList.add('drag');
   const mv = (ev) => { S.taH = Math.max(42, Math.min(innerHeight * 0.7, h0 + y0 - ev.clientY)) + 'px'; document.querySelectorAll('.composer textarea').forEach((t) => (t.style.height = S.taH));
@@ -1008,7 +1021,7 @@ function chatHTML(ms) {
       const r = ms[i + 1] && ms[i + 1].role === 'assistant' ? ms[i + 1] : null;
       if (!r || r.needs_you) { out.push(msgHTML(m)); continue; }  // still being answered, or needs you: shown in full
       const who = esc(m.from_label || m.from || 'app');
-      out.push(`<details class="peerfold"><summary><span class="pf-who">${m.reply ? '↩ ' : '↔ '}${who}</span> ${esc(firstLine(m.text))} <span class="pf-arrow">→</span> <span class="pf-ans">${esc(firstLine(r.text, 110))}</span></summary>${msgHTML(m)}${msgHTML(r)}</details>`);
+      out.push(`<details class="peerfold" ${detAttr('p' + m.t)}><summary><span class="pf-who">${m.reply ? '↩ ' : '↔ '}${who}</span> ${esc(firstLine(m.text))} <span class="pf-arrow">→</span> <span class="pf-ans">${esc(firstLine(r.text, 110))}</span></summary>${msgHTML(m)}${msgHTML(r)}</details>`);
       i++; continue;
     }
     out.push(msgHTML(m));
@@ -1019,7 +1032,7 @@ function msgHTML(m) {
   if (m.role === 'user' && m.from) return `<div class="peer"><div class="peerlab">${m.reply ? 'Reply from' : 'From'} ${esc(m.from_label || m.from)} <button class="peerlink" onclick="openPeer('${esc(m.from)}')">open chat</button></div><div class="chatmd">${nameRefs(md(m.text, null, true))}</div></div>`;
   if (m.role === 'user') return `<div class="me ${m.auto ? 'auto' : ''}">${(m.attachments || []).map((a) => `<div class="att mono">${esc(a.label)}</div>`).join('')}${esc(m.text)}</div>`;
   if (m.role === 'system') return `<div class="hint" style="align-self:center">${nameRefs(esc(m.text))}</div>`;
-  return `<div class="ag"><div class="chatmd">${nameRefs(md(m.text, null, true))}</div>${m.steps && m.steps.length ? `<details class="steps"><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}</div>`;
+  return `<div class="ag"><div class="chatmd">${nameRefs(md(m.text, null, true))}</div>${m.steps && m.steps.length ? `<details class="steps" ${detAttr('s' + m.t)}><summary>${m.steps.length} steps</summary>${esc(m.steps.join('\n'))}</details>` : ''}</div>`;
 }
 async function refreshChat(key) {
   const was = S.chats[key] && S.chats[key].busy;
@@ -1039,6 +1052,8 @@ async function sendChat(key) {
   const text = (S.drafts[key] || '').trim(); if (!text) return;
   const att = S.attach[key] || [];
   S.drafts[key] = ''; S.attach[key] = [];
+  document.querySelectorAll('[data-key]').forEach((el) => { if (el.dataset.key === key) { const tx = $('textarea', el); if (tx) tx.value = ''; } });
+  S.stick = S.stick || {}; S.stick[key] = true;  // you just wrote: follow the reply
   await api('/api/chat', { key, text, attachments: att });
   refreshChat(key);
 }
