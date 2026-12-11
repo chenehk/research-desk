@@ -1219,13 +1219,26 @@ function jobsCardHTML() {
     });
   });
   const inq = new Set(live.map((j) => j.cid + ':' + j.id)), seen = new Set();
-  // Ended (24 h): only jobs that did not complete, and only until a redo completes (same cluster, later, with the
-  // same name or a name that extends it, or the same work with a name sharing the prefix). COMPLETED ones are not shown.
-  const allEnded = [...(jv.ended || [])].reverse().filter((e) => { const k = e.cluster + ':' + e.id; if (inq.has(k) || seen.has(k) || HOLD_JOB(e.name)) return false; seen.add(k); return true; });
-  const okEnd = (e) => { const s = String(e.sacct || ''); const m = s.match(/^\d+ tasks: (.*)$/); return m ? m[1].split(', ').every((x) => / COMPLETED$/.test(x)) : /^COMPLETED\b/.test(s); };
-  const redone = (e) => allEnded.some((c) => c !== e && okEnd(c) && c.cluster === e.cluster && (c.t || '') > (e.t || '') && c.name && e.name
+  // Did not complete (24 h, from each cluster's sacct): failed, timed out, out of memory, cancelled by someone else...
+  // Hidden: completed jobs, jobs you cancelled yourself, and failures a later job redid successfully (same cluster,
+  // same Slurm name or one that extends it, or the same registered work with a shared name prefix).
+  const reg = (cid, b) => jv.registered.find((j) => j.cluster === cid && j.id === b) || {};
+  const groups = {};
+  Object.entries(S.cfg).forEach(([cid]) => ((S.clusters[cid] || {}).recent || []).forEach((r) => {
+    const k = cid + ':' + r.base; if (inq.has(k) || HOLD_JOB(r.name) || r.name === 'desk-gateway') return;  // the Babel session ends by its time limit
+    const g = groups[k] = groups[k] || { cluster: cid, id: r.base, name: r.name, tasks: [], end: '' };
+    g.tasks.push(r); if (r.end > g.end) g.end = r.end;
+  }));
+  const allEnded = Object.values(groups).map((g) => {
+    const st = {}; g.tasks.forEach((r) => (st[r.state] = (st[r.state] || 0) + 1));
+    const ok = Object.keys(st).every((s) => s === 'COMPLETED'), mine = g.tasks.every((r) => r.state === 'COMPLETED' || r.mine);
+    const one = g.tasks.length === 1 ? g.tasks[0] : null, w = reg(g.cluster, g.id);
+    return { ...g, ok, mine, project: w.project, work: w.work, short: w.short, t: g.end,
+      sacct: one ? `${one.state} (exit ${one.exit}, ${one.elapsed})` : `${g.tasks.length} tasks: ` + Object.entries(st).map(([s, n]) => `${n} ${s}`).join(', ') };
+  });
+  const redone = (e) => allEnded.some((c) => c !== e && c.ok && c.cluster === e.cluster && c.end > e.end && c.name && e.name
     && (c.name === e.name || c.name.startsWith(e.name) || (e.work && c.work === e.work && c.project === e.project && (c.name.startsWith(e.name) || e.name.startsWith(c.name)))));
-  const ended = allEnded.filter((e) => !okEnd(e) && !redone(e));
+  const ended = allEnded.filter((e) => !e.ok && !e.mine && !redone(e)).sort((a, b) => (b.end > a.end ? 1 : -1));
   // GPU holds: one compact line per cluster. GPU queue: the jobs waiting for / running in the holds.
   const when = (s) => s && s !== 'N/A' ? String(s).slice(5, 16).replace('T', ' ') : '?';
   const hrs = (l) => { const m = String(l || '').match(/^(?:(\d+)-)?(\d+):(\d+)/); return m ? Math.round((+(m[1] || 0)) * 24 + +m[2] + +m[3] / 60) + ' h' : l; };

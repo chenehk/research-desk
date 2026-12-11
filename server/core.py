@@ -246,6 +246,7 @@ def poll_cluster(cid, c):
                          "limit": p[5], "gres": p[6], "reason": p[7], "start": p[8]})
     st["jobs"] = jobs
     st["arrays"] = _array_progress(host, jobs)
+    st["recent"] = _recent_jobs(host) or ((rjson(CLUSTER_STATE, {}) or {}).get(cid) or {}).get("recent") or []
     if cid in GPUQ:
         rc, out, err = ssh(host, GPUQ[cid], timeout=30)
         try:
@@ -265,6 +266,26 @@ def _array_count(jid):
         a, _, b = part.partition("-")
         n += (int(b) - int(a) + 1) if b.isdigit() and a.isdigit() else 1
     return n
+
+
+def _recent_jobs(host):
+    """The user's jobs that ended in the last 24 h, from sacct: id, Slurm name, state, whether the user cancelled it."""
+    rc, out, _ = ssh(host, "id -u; sacct -X -n -P -S now-24hours -o JobID,JobName,State,ExitCode,Elapsed,End", timeout=40)
+    lines = out.strip().splitlines()
+    if rc != 0 or not lines:
+        return None
+    uid, res = lines[0].strip(), []
+    for line in lines[1:]:
+        p = line.split("|")
+        if len(p) < 6 or not p[5] or p[5] in ("Unknown", "None"):
+            continue  # still running or pending
+        state = p[2].split()[0] if p[2] else ""
+        if state in ALIVE:
+            continue
+        res.append({"id": p[0], "base": p[0].split("_")[0], "name": p[1], "state": state,
+                    "mine": state == "CANCELLED" and p[2].strip() == f"CANCELLED by {uid}",
+                    "exit": p[3], "elapsed": p[4], "end": p[5]})
+    return res[-400:]
 
 
 def _array_progress(host, jobs):
