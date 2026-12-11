@@ -1244,6 +1244,23 @@ RD_URL = "http://127.0.0.1:8765"
 RD_PAPERS = os.path.join(READINGS, "_desk", "local", "db", "papers")
 
 
+def note_get(proj):
+    """The project's free note (projects/<p>/notes.md), written by the user on the Notes tab."""
+    f = os.path.join(PROJECTS, proj, "notes.md")
+    return {"text": open(f).read() if os.path.exists(f) else "", "t": datetime.fromtimestamp(os.path.getmtime(f)).isoformat(timespec="seconds") if os.path.exists(f) else None}
+
+
+def note_set(proj, text):
+    if not os.path.isdir(os.path.join(PROJECTS, proj)):
+        raise ValueError(f"no project {proj}")
+    f = os.path.join(PROJECTS, proj, "notes.md")
+    tmp = f + ".tmp"
+    with open(tmp, "w") as fh:
+        fh.write(text)
+    os.replace(tmp, f)
+    return {"saved": now()}
+
+
 def refs_path(proj):
     return os.path.join(PROJECTS, proj, "references.json")
 

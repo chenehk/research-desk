@@ -70,6 +70,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, core.jobs_load())
             if p == "/api/approvals":
                 return self.send(200, core.approvals())
+            if p == "/api/note":
+                return self.send(200, core.note_get(q["project"]))
             if p == "/api/refs":
                 return self.send(200, {"refs": core.refs_view(q["project"]), "tag": core.reading_tag(q["project"])})
             if p == "/api/kb":
@@ -131,6 +133,8 @@ class H(BaseHTTPRequestHandler):
                 if b.get("op") == "done":
                     return self.send(200, core.job_done(b["cluster"], b["id"], b.get("by", "")))
                 return self.send(200, core.job_add(b["cluster"], b["id"], b["work"], b.get("name", ""), b.get("report", ""), b.get("by", "")))
+            if p == "/api/note":
+                return self.send(200, core.note_set(b["project"], b.get("text", "")))
             if p == "/api/ref":
                 op, pr = b.get("op", "add"), b["project"]
                 if op == "add":

@@ -134,6 +134,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .stopbtn{font-size:11px;font-weight:600;border:1px solid #FCA5A5;color:#B91C1C;background:#FEF2F2;border-radius:5px;padding:1px 8px;cursor:pointer}.stopbtn:disabled{opacity:.6}
 .mt{display:block;font-size:10.5px;color:#9CA3AF;margin-top:3px;font-weight:400}.me .mt{color:rgba(255,255,255,.65);text-align:right}
 .peerlab .mt,.hint>.mt,.peerfold>summary>.mt{display:inline;margin:0 2px}
+.notesta{flex:1;min-height:60vh;width:100%;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:inherit;font-size:14px;line-height:1.55;background:#fff}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -515,9 +516,10 @@ function render() {
   setTimeout(syncURL, 0);
   if (S.page !== 'project') return renderAgentPage();
   const P = S.P;
-  $('#hdr').innerHTML = `<nav class="tabs" style="margin-top:0">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['refs', 'References' + (S.refsN ? ' (' + S.refsN + ')' : '')], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${tabUnread(id) ? NEW : ''}</button>`).join('')}</nav>`;
+  $('#hdr').innerHTML = `<nav class="tabs" style="margin-top:0">${[['works', 'Works'], ['results', 'Results'], ['ideas', 'Ideas' + (rqsOf('idea').length ? ' (' + rqsOf('idea').length + ')' : '')], ['refs', 'References' + (S.refsN ? ' (' + S.refsN + ')' : '')], ['notes', 'Notes'], ['paper', 'Paper'], ['log', 'Log']].map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" onclick="pickTab('${id}')">${l}${tabUnread(id) ? NEW : ''}</button>`).join('')}</nav>`;
   if (['works', 'results', 'ideas'].includes(S.tab)) return renderWorks();
   if (S.tab === 'refs') return renderRefs();
+  if (S.tab === 'notes') return renderNotes();
   if (S.tab === 'paper') return renderPaper();
   if (S.tab === 'log') return ($('#view').innerHTML = `<div class="content"><div class="card md" style="max-height:none;flex:1">${md(P.log || '(see log.md)', '')}</div></div>`, loadLog());
 }
@@ -829,6 +831,26 @@ function renderResults() {
 function claimSupport(c) {
   if (c.support) return c.support.map((s) => ({ work: s.exploration || s.experiment, key: s.key }));
   const ks = Array.isArray(c.key) ? c.key : [c.key]; return ks.filter(Boolean).map((k) => ({ work: c.exploration || c.experiment, key: k }));
+}
+// Notes: a free note per project (projects/<p>/notes.md). Saves as you type; Preview shows it as Markdown.
+// The editor is kept across page refreshes so typing is never interrupted.
+async function renderNotes() {
+  const ta = $('#notesTa');
+  if (ta && ta.dataset.proj === S.proj && !S.notesPreview) return;  // already open: leave it alone
+  if (S.notesProj !== S.proj) { const r = await api('/api/note?project=' + S.proj); S.notes = r.text || ''; S.notesT = r.t; S.notesProj = S.proj; }
+  if (S.tab !== 'notes') return;
+  splitView(`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0;font-size:14px">Notes</h2>
+      <span style="display:flex;gap:8px;align-items:center"><span class="hint" id="notesSaved">${S.notesT ? 'saved ' + esc(S.notesT.slice(5, 16).replace('T', ' ')) : 'free notes for this project'}</span>
+      <button class="btn" onclick="S.notesPreview=!S.notesPreview;renderNotes()">${S.notesPreview ? 'Edit' : 'Preview'}</button></span></div>
+    ${S.notesPreview ? `<div class="card md" style="max-height:none;flex:1">${md(S.notes || '*(empty)*', '/files/' + S.proj)}</div>`
+      : `<textarea id="notesTa" data-proj="${esc(S.proj)}" class="notesta" placeholder="Write anything here: plans, reminders, ideas. Markdown works (Preview)." oninput="notesInput(this)">${esc(S.notes || '')}</textarea>`}`);
+}
+function notesInput(ta) {
+  S.notes = ta.value; const proj = ta.dataset.proj; $('#notesSaved').textContent = 'saving…';
+  clearTimeout(S._notesT); S._notesT = setTimeout(async () => {
+    const r = await api('/api/note', { project: proj, text: ta.value });
+    const el = $('#notesSaved'); if (el) el.textContent = r.error ? 'not saved: ' + r.error : 'saved ' + new Date().toTimeString().slice(0, 5);
+  }, 700);
 }
 function renderPaper() {
   const P = S.P;

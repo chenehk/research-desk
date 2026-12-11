@@ -62,6 +62,7 @@ Page tabs:
 - **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.
 - **References**: papers behind directions/experiments you chose, each linked to its Reading Desk page and the
   RQ/work it backs, with its Reading Desk status (to read · reading · read); **Resolve** once read (resolved ones fold below).
+- **Notes**: your free note for the project (saves as you type; Preview renders Markdown).
 - **Paper**, **Log**.
 
 A reference's life:
@@ -94,6 +95,7 @@ Never by hand, never in `papers/…/explorations/`.
 <p>/
 ├── project.json paper.md log.md refs.bib   (Mac)
 ├── references.json papers behind chosen directions (References tab), via tools/ref.py
+├── notes.md        your free notes (Notes tab)
 ├── rqs.json        RQs + Ops, via tools/rq.py (Mac): each with a short list of
 │                   current insights (+ their history) and free-text notes
 └── works/<id>/     (written by the work's cluster)
