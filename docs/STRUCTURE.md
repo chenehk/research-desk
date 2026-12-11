@@ -78,6 +78,8 @@ Chat header: the current chat's line (its RQ/Op + open workers, or the orchestra
 `👁 watch · ✋ come back · ▭ card · ⌄ all chats · A− A+ · focus`
 - **👁 watch** marks the work / RQ / Op as work in progress: 🔥 before its name on the Works page (`local/wip.json`).
 - **✋ come back** marks what you were doing and need to return to: ✋ before its name (`local/hand.json`).
+- **■ Stop** (next to "working…") ends the agent's current turn, on the Mac or on the cluster, and drops messages
+  queued for it; the chat shows "(stopped by you)" and what it had written so far.
 - **card** opens that RQ/Op or work card on the left. **⌄** unfolds every line of open chats
   (orchestrator · one row per RQ/Op with its workers); a dot on it = unread in a hidden line.
 

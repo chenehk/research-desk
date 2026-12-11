@@ -149,6 +149,8 @@ class H(BaseHTTPRequestHandler):
                 if op == "delete":
                     return self.send(200, core.kb_delete(b["id"]))
                 return self.send(400, {"error": "op is add, update or delete"})
+            if p == "/api/stop":
+                return self.send(200, core.stop_turn(b["key"]))
             if p == "/api/wip":
                 return self.send(200, core.set_wip(b["key"], bool(b.get("on")), b.get("kind", "wip")))
             if p == "/api/work_merge":

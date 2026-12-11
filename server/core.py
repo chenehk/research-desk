@@ -1530,6 +1530,33 @@ def _with_naming(spec_fn):
 agent_spec = _with_naming(agent_spec)
 
 
+PROCS = {}  # agent key -> the running turn's process (and, on a cluster, where its pid file is)
+STOPPED = {}
+
+
+def stop_turn(key):
+    """Stop an agent's running turn (the user's Stop button) and drop the messages queued after it."""
+    pr = PROCS.get(key)
+    if not pr or not RUNNING.get(key):
+        return {"stopped": False, "note": "not working"}
+    STOPPED[key] = True
+    with _lock:
+        dropped = len(RUNNING.pop(key + "#queue", None) or [])
+    if pr.get("host"):  # on a cluster: closing ssh may not end the remote claude, so kill it by its pid file
+        kill = f"kill $(cat {pr['pidf']}) 2>/dev/null; rm -f {pr['pidf']}"
+        if pr.get("gj"):
+            kill = f"srun --jobid {pr['gj']} --overlap --ntasks=1 bash -c {shlex.quote(kill)}"
+        try:
+            ssh(pr["host"], kill, timeout=30)
+        except Exception:
+            pass
+    try:
+        pr["proc"].terminate()
+    except Exception:
+        pass
+    return {"stopped": True, "dropped_queued": dropped}
+
+
 ORIGIN_OF = {}  # agent key -> the chat its current turn's chain started in (where the user is talking)
 
 
@@ -1759,12 +1786,14 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
         if spec["where"] == "local":
             proc = subprocess.Popen(["claude"] + args, cwd=spec["cwd"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, env=env)
+            PROCS[key] = {"proc": proc}
         else:
             host = clusters_cfg().get(spec["where"], {}).get("host", spec["where"])
             cw = spec["cwd"]
             cdto = ('"$HOME"' + (f"/{shlex.quote(cw[2:])}" if cw[2:] else "")) if cw == "~" or cw.startswith("~/") else shlex.quote(cw)
-            remote = (f"cd {cdto} && CL=$(command -v claude || echo $HOME/.local/bin/claude) && "
-                      f"$CL " + " ".join(shlex.quote(a) for a in args))
+            pidf = '"$HOME/.desk-turns/' + re.sub(r"[^\w.-]", "_", key) + '.pid"'
+            remote = (f"mkdir -p \"$HOME/.desk-turns\" && echo $$ > {pidf} && cd {cdto} && "
+                      f"CL=$(command -v claude || echo $HOME/.local/bin/claude) && exec $CL " + " ".join(shlex.quote(a) for a in args))
             if (clusters_cfg().get(spec["where"]) or {}).get("gateway"):
                 gj = gateway_job(spec["where"])
                 if not gj:
@@ -1772,6 +1801,8 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
                 remote = f"srun --jobid {gj} --overlap --ntasks=1 bash -lc {shlex.quote(remote)}"
             proc = subprocess.Popen(["ssh", "-o", "BatchMode=yes", host, remote], stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            PROCS[key] = {"proc": proc, "host": host, "pidf": pidf,
+                          "gj": gateway_job(spec["where"]) if (clusters_cfg().get(spec["where"]) or {}).get("gateway") else None}
         proc.stdin.write(prompt)
         proc.stdin.close()
         new_sid, texts = sid, []
@@ -1808,6 +1839,10 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
                 wjson(SESSION_PROMPTS, sp)
         steps = [t for t in texts if t.startswith("⟶ ")]
         prose = [t for t in texts if not t.startswith("⟶ ")]
+        if STOPPED.pop(key, None):
+            chat_append(key, {"t": now(), "role": "assistant", "stopped": True, "steps": steps[-30:],
+                              "text": "(stopped by you)" + ("\n\n" + prose[-1] if prose else "")})
+            return
         out = {"t": now(), "role": "assistant", "text": prose[-1] if prose else "(no reply)", "steps": steps[-30:]}
         if proc.returncode != 0 and not prose:
             out["text"] = f"(agent failed: {err.strip()[:400]})"
@@ -1841,6 +1876,7 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
         chat_append(key, {"t": now(), "role": "assistant", "text": f"(agent failed: {e})"})
     finally:
         _write_partial(key, None)
+        PROCS.pop(key, None)
         with _lock:
             RUNNING[key] = False
             q = RUNNING.get(key + "#queue") or []

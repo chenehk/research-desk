@@ -131,6 +131,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .peerfold{border-left:3px solid #C4B5FD;background:#FAF8FF;border-radius:6px;padding:4px 8px;font-size:12.5px;color:#4B5563}
 .peerfold>summary{cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;list-style-position:inside}.peerfold[open]>summary{margin-bottom:6px}
 .pf-who{font-weight:600;color:#6D28D9}.pf-arrow{color:#9CA3AF}.pf-ans{color:#374151}
+.stopbtn{font-size:11px;font-weight:600;border:1px solid #FCA5A5;color:#B91C1C;background:#FEF2F2;border-radius:5px;padding:1px 8px;cursor:pointer}.stopbtn:disabled{opacity:.6}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -892,6 +893,11 @@ function chatHeadIcons(key) {
   const all = `<button title="${S.tabsOpen ? 'Show only this chat line' : 'Show all open chats'}" aria-label="All chats" onclick="S.tabsOpen=!S.tabsOpen;rerenderChats()" style="position:relative"><svg viewBox="0 0 16 16"><path d="${S.tabsOpen ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}"/></svg>${!S.tabsOpen && hidden ? '<span class="newdot" style="position:absolute;top:1px;right:1px;margin:0"></span>' : ''}</button>`;
   return wipb + handb + card + all;
 }
+async function stopTurn(key, b) {
+  b.disabled = true; b.textContent = 'Stopping…';
+  const r = await api('/api/stop', { key }); if (r.error) { alert(r.error); return; }
+  setTimeout(() => refreshChat(key), 1500);
+}
 async function toggleWip(key, kind = 'wip') {
   const store = kind === 'hand' ? 'hand' : 'wip', on = !(S[store] || {})[key];
   S[store] = await api('/api/wip', { key, on, kind }); rerenderChats(); if (S.page === 'project' && ['works', 'results'].includes(S.tab)) renderWorks();
@@ -931,7 +937,7 @@ function renderChat(el, key, withPills) {
   el.dataset.key = key;
   const tools = `<div class="ctools">${withPills ? chatHeadIcons(key) : ''}<button title="Smaller text" aria-label="Smaller text" onclick="chatSize(-1)">A−</button><button title="Larger text" aria-label="Larger text" onclick="chatSize(1)">A+</button>${S.focus === key ? `<button title="Exit focus (Esc)" aria-label="Exit focus" onclick="focusChat(null)"><svg viewBox="0 0 16 16"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg></button>` : `<button title="Focus: read this chat full screen" aria-label="Focus chat" onclick="focusChat('${key}')"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>`}</div>`;
   el.innerHTML = `<div class="chathead" title="${spec.where ? 'runs ' + (spec.where === 'local' ? 'on this Mac' : 'on ' + esc(spec.where)) + ' in ' + esc(spec.cwd || '') : ''}"><div class="top">${withPills ? `<div>${chatPills(key)}</div>` : `<b>${esc(chatTitle(key))}</b>`}${tools}</div>
-      ${c.busy ? '<div class="hint"><b>working…</b></div>' : ''}</div>
+      ${c.busy ? `<div class="hint" style="display:flex;align-items:center;gap:8px"><b>working…</b><button class="stopbtn" title="Stop this turn (queued messages to this agent are dropped too)" onclick="stopTurn('${key}', this)">■ Stop</button></div>` : ''}</div>
     <div class="msgs">${chatHTML(c.messages)}${c.partial && c.partial.text ? `<div class="ag" style="opacity:.75"><div class="chatmd">${md(c.partial.text, null, true)}</div></div>` : ''}${!c.messages.length ? `<div class="hint">No messages yet.</div>` : ''}</div>
     <div class="composer"><div class="grip" title="Drag up or down to resize the message box" onmousedown="startGrip(event)"></div>${att.map((a, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#FFF7D6;border:1px solid #F2D675;border-radius:6px;padding:5px 8px"><span class="mono" style="font-size:11px">${esc(a.label)}</span><button aria-label="Remove attachment" onclick="S.attach['${key}'].splice(${i},1);rerenderChats()" style="border:0;background:transparent">×</button></div>`).join('')}
       <div class="row"><textarea aria-label="Message" placeholder="Message ${esc(chatTitle(key))}…  (Enter sends, Shift+Enter new line)" oninput="S.drafts['${key}']=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat('${key}')}">${esc(S.drafts[key] || '')}</textarea><button class="send" onclick="sendChat('${key}')">Send</button></div></div>`;
