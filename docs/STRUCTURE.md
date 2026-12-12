@@ -170,7 +170,7 @@ inside it and see `/data` and that GPU. When it ends or you're logged off, Babel
 
 ```
 worker turn or job end
- └▶ cluster clone: commit works/<id> → pull → push
+ └▶ cluster clone: commit works/<id> (only files settled ≥ 60 s, ≤ 20 MB, not ignored) → pull (merge, no stash) → push
      └▶ GitHub └▶ Mac pulls (every 2 min) └▶ page updates
 
 your edits on the Mac (picks, paper, RQs)

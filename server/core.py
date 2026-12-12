@@ -2226,6 +2226,18 @@ def mac_sync(proj):
         return res
 
 
+# Clone-side git never touches files a job may still be writing: only files under works/ that are not git-ignored,
+# unchanged for 60 s and at most 20 MB are staged (deletions too); pulls merge instead of rebasing with --autostash,
+# which reset every modified tracked file and re-created it under a running job (truncated / 0-byte outputs).
+SAFE_ADD = r"""now=$(date +%s); skipped=0
+git ls-files -z -m -o -d --exclude-standard -- works | sort -zu | while IFS= read -r -d '' f; do
+  if [ ! -e "$f" ]; then git rm -q --cached --ignore-unmatch -- "$f"; continue; fi
+  m=$(stat -c %Y -- "$f" 2>/dev/null || echo $now); s=$(stat -c %s -- "$f" 2>/dev/null || echo 0)
+  if [ $((now-m)) -ge 60 ] && [ "$s" -le 20000000 ]; then git add -- "$f"; fi
+done"""
+SAFE_PULL = r"""git pull -q --no-rebase --no-edit || { git merge --abort 2>/dev/null; echo PULLFAIL; exit 5; }"""
+
+
 def cluster_sync(proj, cid, msg):
     """On the cluster clone: commit works/, pull (rebase), push. Quick git only, fine on a login node."""
     clone, host = clone_path(proj, cid), (clusters_cfg().get(cid) or {}).get("host")
@@ -2234,9 +2246,9 @@ def cluster_sync(proj, cid, msg):
     with _sync_lock(f"{clone}@{proj}"):
         script = f"""cd {shlex.quote(clone)} || exit 3
 {_clone_lock(clone)}export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=15'
-git add -A -- works
+{SAFE_ADD}
 if ! git diff --cached --quiet; then git commit -q -m {shlex.quote(msg)} || exit 4; echo COMMITTED; fi
-git pull -q --rebase --autostash || {{ git rebase --abort 2>/dev/null; echo PULLFAIL; exit 5; }}
+{SAFE_PULL}
 if [ "$(git rev-list --count @{{u}}..HEAD)" != 0 ]; then git push -q || {{ echo PUSHFAIL; exit 6; }}; echo PUSHED; fi
 echo HEAD $(git rev-parse --short HEAD)"""
         rc, out, err = ssh(host, script, timeout=120)
@@ -2373,7 +2385,7 @@ grep -rIl --exclude-dir=__pycache__ {shlex.quote(old)} . 2>/dev/null | sed 's/^/
         mac_sync(proj)  # flush the Mac's own edits first, so the pull after the move is clean
         script = f"""{_clone_lock(clone)}set -e
 export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'
-git -C {shlex.quote(clone)} pull -q --rebase --autostash
+git -C {shlex.quote(clone)} pull -q --no-rebase --no-edit
 mkdir -p {qd}
 rsync -a --exclude __pycache__ --exclude '*.lock' {qo}/ {qd}/
 if [ -f {qd}/index.qmd ]; then mv -f {qd}/index.qmd {qd}/report.md; fi
@@ -2438,7 +2450,7 @@ def new_work(proj, slug, short, title="", question="", rq=None, where="delta", c
         mac_sync(proj)
         script = f"""{_clone_lock(clone)}set -e
 export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'
-git -C {shlex.quote(clone)} pull -q --rebase --autostash
+git -C {shlex.quote(clone)} pull -q --no-rebase --no-edit
 mkdir -p {shlex.quote(dest)}/scripts && touch {shlex.quote(dest)}/scripts/.keep
 cat > {shlex.quote(dest)}/work.json
 echo MADE"""
@@ -2487,7 +2499,7 @@ def merge_work(proj, src, into, dry=False):
         host, f = clusters_cfg()[cid]["host"], f"{clone_path(proj, cid)}/works/{src}/work.json"
         py = ("import json,sys; f=sys.argv[1]; w=json.load(open(f)); w.update(json.loads(sys.argv[2])); "
               "json.dump(w,open(f,'w'),indent=1)")
-        rc, out, err = ssh(host, _clone_lock(clone_path(proj, cid)) + f"git -C {shlex.quote(clone_path(proj, cid))} pull -q --rebase --autostash; "
+        rc, out, err = ssh(host, _clone_lock(clone_path(proj, cid)) + f"git -C {shlex.quote(clone_path(proj, cid))} pull -q --no-rebase --no-edit; "
                                  f"python3 -c {shlex.quote(py)} {shlex.quote(f)} {shlex.quote(json.dumps(upd))}", timeout=90)
         if rc != 0:
             raise RuntimeError(f"could not update {src} on {cid}: {(err or out).strip()[:200]}")
