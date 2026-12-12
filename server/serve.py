@@ -13,6 +13,10 @@ from urllib.parse import urlparse, parse_qs, unquote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import core  # noqa: E402
 
+for _t, _e in (("audio/ogg", ".opus"), ("audio/ogg", ".ogg"), ("audio/flac", ".flac"), ("audio/mpeg", ".mp3"),
+               ("audio/wav", ".wav"), ("audio/mp4", ".m4a"), ("video/mp4", ".mp4"), ("image/webp", ".webp")):
+    mimetypes.add_type(_t, _e)
+
 WEB = os.path.join(core.APP, "web")
 
 
@@ -25,6 +29,44 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_file(self, full):
+        """Serve a file, with byte ranges (audio/video players need them to play and seek)."""
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        size = os.path.getsize(full)
+        rng = self.headers.get("Range", "")
+        m = __import__("re").match(r"bytes=(\d*)-(\d*)$", rng.strip())
+        if not m or (not m.group(1) and not m.group(2)):
+            data = open(full, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if m.group(1):
+            start, end = int(m.group(1)), int(m.group(2)) if m.group(2) else size - 1
+        else:
+            start, end = max(0, size - int(m.group(2))), size - 1
+        end = min(end, size - 1)
+        if start > end:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return
+        with open(full, "rb") as f:
+            f.seek(start)
+            data = f.read(end - start + 1)
+        self.send_response(206)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Accept-Ranges", "bytes")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
@@ -88,7 +130,7 @@ class H(BaseHTTPRequestHandler):
                 full = os.path.realpath(os.path.join(core.PROJECTS, rel))
                 if not full.startswith(os.path.realpath(core.PROJECTS) + os.sep) or not os.path.isfile(full):
                     return self.send(404, {"error": "not found"})
-                return self.send(200, open(full, "rb").read(), mimetypes.guess_type(full)[0] or "application/octet-stream")
+                return self.send_file(full)
             return self.send(404, {"error": "not found"})
         except Exception as e:
             return self.send(500, {"error": str(e)})

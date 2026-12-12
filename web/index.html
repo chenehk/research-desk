@@ -142,6 +142,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .lightbox figure{margin:0;max-width:94vw;max-height:94vh;display:flex;flex-direction:column;align-items:center;gap:10px}.lightbox img{max-width:94vw;max-height:84vh;object-fit:contain;background:#fff;border-radius:6px}
 .lightbox figcaption{color:#F3F4F6;font-size:14px;max-width:80ch;text-align:center}
 .doing{color:#6B7280;font-weight:400;font-size:12px;text-transform:none;letter-spacing:0}
+.artlink{display:inline-block;font-weight:600;color:#1D4ED8;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:1px 8px;margin:2px 0;text-decoration:none}.artlink:hover{background:#DBEAFE}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -297,6 +298,7 @@ function md(src, base, chat) {
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>')
     .replace(/~~([^~]+)~~/g, '<s>$1</s>')
     .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\[([^\]]+)\]\(([^)\s:]+\.html?)\)/g, (m, a, p) => { const src = figSrc(p, base); return src ? `<a class="artlink" href="${src}" target="_blank" rel="noopener" title="Opens in a new tab">▶ ${a}</a>` : m; })
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
   const flushP = () => { if (para.length) { out.push(`<p>${para.map(inline).join(chat ? '<br>' : ' ')}</p>`); para = []; } };
   const flushL = () => { if (list) { out.push(`</${list}>`); list = null; } };
@@ -839,7 +841,8 @@ async function fillWork(id) {
     <div><div class="kv">Answer</div>${answer.length ? `<ul class="answer">${answer.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '<span class="hint">None yet. Ask the worker to propose one.</span>'}</div>
     <div><div class="kv">Setup</div>${common ? `<div class="hint" style="font-size:11.5px">Common to ${esc(itemName(rq))}:</div>${common}` : ''}${setupHTML(sm.setup) || (common ? '' : '<span class="hint">Not written yet.</span>')}</div>
     <div><div class="kv">Key results</div>${(sm.key || []).map((k) => keyItem(d, k, base)).join('') || '<span class="hint">None chosen yet. Pick tables and figures with the worker.</span>'}</div>`;
-  el.innerHTML = `${planHTML(d)}
+  const arts = (d.artifacts || []).length ? `<div><div class="kv">Artifacts</div>${d.artifacts.map((a) => `<a class="artlink" href="${base}/${a.path}" target="_blank" rel="noopener">▶ ${esc(a.name)}</a> <span class="hint">${esc((a.t || '').slice(5, 16).replace('T', ' '))}</span>`).join('<br>')}</div>` : '';
+  el.innerHTML = `${planHTML(d)}${arts}
     <details><summary class="kv" style="cursor:pointer">Jobs${live.length ? ` · ${live.length} in the queue${d.doing ? ` <span class="doing">(${esc(d.doing)})</span>` : ''}` : ''}</summary>
       <div><div class="kv">Running / queued</div>${live.map(jobRow).join('') || '<span class="hint">None.</span>'}</div>
       ${fin.length ? `<div style="margin-top:6px"><div class="kv">Finished (${fin.length})</div>${fin.map(jobRow).join('')}</div>` : ''}</details>

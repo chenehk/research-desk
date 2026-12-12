@@ -856,7 +856,7 @@ def work_detail(proj, wid):
     runner = ""
     if os.path.exists(os.path.join(d, "runner_report.md")):
         runner = open(os.path.join(d, "runner_report.md")).read()[-6000:]
-    w = {**w, "jobs": _work_jobs(proj, wid, w.get("jobs"))}
+    w = {**w, "jobs": _work_jobs(proj, wid, w.get("jobs")), "artifacts": artifacts_of(proj, wid)}
     return {**w, "report": report, "runner_report": runner, "tables": res.get("tables") or {},
             "metrics": res.get("metrics") or {}, "figures": figs,
             "summary": res.get("summary") or {}, "artifact": res.get("artifact") or None}
@@ -1313,6 +1313,11 @@ def naming_note(proj=None):
          "\n\n## Showing figures\nTo show the user a figure, save it as PNG (in a work: its figs/ folder) and put "
          "`![<caption: what it shows and the one thing to notice>](figs/<name>.png)` in your reply; it appears as a "
          "thumbnail they can click to enlarge. Paths under a project clone work too."
+         "\n\n## Artifacts (pages for the user)\nWhen something is best seen or heard (audio samples to listen to, a "
+         "comparison viewer), a worker makes a small self-contained web page: `artifacts/<name>/index.html` in its work "
+         "folder, with its resources beside it (`clips/`, `img/`; audio as short Opus/MP3 clips, each file under 50 MB, "
+         "relative paths only, no external scripts). Big sources stay in runs/. The app copies artifacts/ to the Mac after "
+         "the turn (not git) and lists them on the work card; link it in your reply as `[<what it shows>](artifacts/<name>/index.html)`."
          "\n\n## When another agent writes to you\nTurns started by another agent's message are folded in the user's "
          "chat and do not alert them. If the user has to decide or approve something, start your reply with one line "
          "`Needs you: <the decision, in one line>`; only then are they alerted. Otherwise leave that line out. A worker's "
@@ -2243,6 +2248,53 @@ echo HEAD $(git rev-parse --short HEAD)"""
         return res
 
 
+ARTIFACT_MAX = "50m"  # per file; artifacts are pages with small clips, not data
+
+
+def pull_artifacts(proj, wid):
+    """Copy the work's artifacts/ (pages the worker made for the user: listening pages, viewers…) from its cluster
+    folder to the Mac copy, outside git (artifacts/ is git-ignored in project repos). Files over 50 MB are skipped."""
+    w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {}) or {}
+    a = w.get("agent") or {}
+    where, folder = a.get("where"), a.get("folder") or a.get("cwd")
+    if not where or where == "local" or not folder:
+        return False
+    host = (clusters_cfg().get(where) or {}).get("host")
+    if not host:
+        return False
+    rc, out, _ = ssh(host, f"[ -d {shlex.quote(folder.rstrip('/') + '/artifacts')} ] && echo YES", timeout=20)
+    if "YES" not in out:
+        return False
+    dest = os.path.join(PROJECTS, proj, "works", wid, "artifacts")
+    os.makedirs(dest, exist_ok=True)
+    r = subprocess.run(["rsync", "-a", "--delete", f"--max-size={ARTIFACT_MAX}", f"{host}:{folder.rstrip('/')}/artifacts/", dest + "/"],
+                       capture_output=True, text=True, timeout=600)
+    return r.returncode == 0
+
+
+def artifacts_of(proj, wid):
+    """The work's artifacts on the Mac: one per folder with an index.html (or a single .html file)."""
+    d = os.path.join(PROJECTS, proj, "works", wid, "artifacts")
+    out = []
+    if os.path.isdir(d):
+        for n in sorted(os.listdir(d)):
+            f = os.path.join(d, n)
+            if os.path.isdir(f) and os.path.exists(os.path.join(f, "index.html")):
+                out.append({"name": n, "path": f"artifacts/{n}/index.html", "t": datetime.fromtimestamp(os.path.getmtime(f)).isoformat(timespec="minutes")})
+            elif n.endswith(".html"):
+                out.append({"name": n[:-5], "path": f"artifacts/{n}", "t": datetime.fromtimestamp(os.path.getmtime(f)).isoformat(timespec="minutes")})
+    return out
+
+
+def ensure_artifacts_ignored(proj):
+    """Project repos never commit artifacts/ (audio clips etc.); add the rule to the repo's .gitignore once."""
+    f = os.path.join(PROJECTS, proj, ".gitignore")
+    cur = open(f).read() if os.path.exists(f) else ""
+    if "works/*/artifacts/" not in cur:
+        with open(f, "a") as fh:
+            fh.write(("" if cur.endswith("\n") or not cur else "\n") + "# Pages and clips workers make for the user: copied to the Mac by rsync, not git.\nworks/*/artifacts/\n")
+
+
 def sync_after_work(proj, wid, why):
     """After a worker turn or a job end: the cluster commits and pushes, then the Mac pulls.
     Works still in the old papers/ folders are copied back by rsync and committed by the Mac."""
@@ -2251,6 +2303,10 @@ def sync_after_work(proj, wid, why):
         cluster_sync(proj, w["agent"]["where"], f"{wid}: {why}")
     elif ":" in (w.get("imported_from") or "") or (w.get("agent") or {}).get("folder"):
         refresh_work(proj, wid)
+    try:
+        pull_artifacts(proj, wid)
+    except Exception as e:
+        print("artifacts pull failed:", e, flush=True)
     return mac_sync(proj)
 
 
@@ -2471,6 +2527,8 @@ PROJECT_GITIGNORE = """# Work outputs stay on the cluster; the repo holds number
 works/*/run/
 works/*/logs/
 works/*/exp/
+# Pages and clips workers make for the user: copied to the Mac by rsync, not git.
+works/*/artifacts/
 *.ckpt
 *.pth
 *.pt

@@ -120,6 +120,8 @@ Never by hand, never in `papers/…/explorations/`.
     ├── results.json  tables, metrics, summary
     │                 {answer, setup, key} or artifact
     ├── status.json   worker state → merged into work.json (incl. doing: what its jobs do now)
+    ├── artifacts/    pages for you (index.html + small clips/img), git-ignored:
+    │                 rsynced to the Mac after each turn, ▶ links in chat and on the card
     ├── scripts/      the work's own code (only its worker edits it;
     │                 others read it at a commit, or it becomes an Op)
     ├── figs/ tables/
