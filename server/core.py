@@ -136,23 +136,44 @@ def _gw_set(cid, **kw):
         return g[cid]
 
 
+_GW_LOCKS = {}
+
+
 def start_gateway(cid):
+    """Start the cluster's session job, at most one: one start at a time per cluster, an existing running or
+    pending desk-gateway job is reused, a job submitted in the last 2 minutes counts as existing (squeue can lag),
+    and nothing is submitted when squeue can't be read."""
+    with _lock:
+        lk = _GW_LOCKS.setdefault(cid, threading.Lock())
+    with lk:
+        return _start_gateway(cid)
+
+
+def _start_gateway(cid):
     c = clusters_cfg().get(cid) or {}
     gw = c.get("gateway") or {}
     if not gw.get("sbatch"):
         return None
     host = c["host"]
+    cur = gateway_state().get(cid) or {}
+    if cur.get("job") and cur.get("state") in ("pending", "running", "configuring") and time.time() - cur.get("started_ts", 0) < 120:
+        return cur
     rc, out, err = ssh(host, "squeue --me -h -n desk-gateway -o '%i|%T'")
-    for line in out.splitlines():
-        jid, st = (line.split("|") + [""])[:2]
-        if st in ("RUNNING", "PENDING", "CONFIGURING"):
-            return _gw_set(cid, job=jid, state=st.lower(), wanted=True)
+    if rc != 0:
+        return _gw_set(cid, state="failed", note="squeue failed; not starting a second session: " + (err or out).strip()[:150], wanted=True)
+    live = [(l.split("|") + [""])[:2] for l in out.splitlines() if l.strip()]
+    live = [(j, s) for j, s in live if s in ("RUNNING", "PENDING", "CONFIGURING")]
+    if live:
+        live.sort(key=lambda x: (x[1] != "RUNNING", x[0]))
+        extra = [j for j, _ in live[1:]]
+        return _gw_set(cid, job=live[0][0], state=live[0][1].lower(), wanted=True,
+                       note=("more than one session job: " + ", ".join(extra) + " (cancel the extra one)") if extra else "")
     tlim = re.search(r"--time=(\S+)", gw["sbatch"])
     rc, out, err = ssh(host, f"sbatch --parsable {gw['sbatch']} --wrap 'sleep infinity'", timeout=60)
     jid = out.strip().split(";")[0]
     if rc != 0 or not jid.isdigit():
         return _gw_set(cid, state="failed", note=(err or out).strip()[:200], wanted=False)
-    return _gw_set(cid, job=jid, state="pending", wanted=True, limit=tlim.group(1) if tlim else "")
+    return _gw_set(cid, job=jid, state="pending", wanted=True, limit=tlim.group(1) if tlim else "", started_ts=time.time())
 
 
 def check_gateways(state):
