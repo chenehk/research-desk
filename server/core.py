@@ -1579,6 +1579,35 @@ When the user says go, the worker records `"approved": "<date>"` in the plan (st
 round begins with the plan it ran."""
 
 
+def reading_note(proj, rid=None):
+    """Orchestrator / RQ-Op instructions: the project's reference papers (this RQ/Op's first) and how to read them."""
+    rs = [r for r in refs_load(proj) if r.get("slug")]
+    rows = []
+    def line(r):
+        meta = _rd_paper(r["slug"]) or {}
+        md = meta.get("localMd", "")
+        st = meta.get("status") or ""
+        tag = f" [{st}]" if st else ""
+        return f"- {r.get('title') or r['slug']}{tag}: {READINGS}/{md}" + (f" (why: {r['why'][:120]})" if r.get("why") else "")
+    mine = [r for r in rs if rid and (r.get("rq") == rid or any(a.get("rq") == rid for a in r.get("also") or []))]
+    rest = [r for r in rs if r not in mine and r.get("status") != "resolved"]
+    if mine:
+        rows.append("Linked to this RQ/Op:")
+        rows += [line(r) for r in mine]
+    if rest:
+        rows.append("Other papers on this project's list:" if mine else "On this project's list:")
+        rows += [line(r) for r in rest[:25]]
+    tag = reading_tag(proj)
+    return ("\n\n## Reading Desk (papers)\nThe user's paper library is " + READINGS + " (you can read it). Each paper is a "
+            "notes file `<topic>/<name>.md` (summary, methods, results, the user's discussion highlights) with its PDF beside it "
+            "(`<name>.pdf`); `_desk/local/text/<name>.txt` is the extracted text, fastest to grep. `CATALOGUE.md` lists every paper "
+            "with a one-line takeaway and its project tags; `_desk/local/db/papers/<name>.json` has title, status and tags; "
+            f"this project's tag is \"{tag}\". Before proposing a direction or an experiment, check what the papers already say "
+            "(grep the notes and texts), cite them by short title, and record the ones a chosen direction builds on (ref.py, "
+            "below). Don't edit anything there; to add a paper, use ref.py.\n"
+            + ("\n".join(rows) if rows else "(No references recorded for this project yet.)"))
+
+
 def ref_note(proj):
     """The references part of orchestrator / RQ / worker instructions."""
     return ("\n\n## References (the References tab)\nWhen you suggest a direction or an experiment, say which paper it builds on "
@@ -1708,7 +1737,9 @@ def _with_naming(spec_fn):
         spec = spec_fn(key)
         parts = key.split(":")
         proj = parts[1] if parts[0] in ("orch", "rq", "work") and len(parts) > 1 else None
-        spec["prompt"] = spec["prompt"] + naming_note(proj) + (ref_note(proj) + PLAN_NOTE if proj else "") + kb_note(key)
+        rid = parts[2] if parts[0] == "rq" and len(parts) > 2 else None
+        rd = reading_note(proj, rid) if proj and parts[0] in ("orch", "rq") else ""
+        spec["prompt"] = spec["prompt"] + naming_note(proj) + rd + (ref_note(proj) + PLAN_NOTE if proj else "") + kb_note(key)
         return spec
     return inner
 
@@ -1950,6 +1981,8 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
     args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
             "--allowedTools", spec["tools"], "--disallowedTools", "ListAgents,SendMessage",
             "--append-system-prompt", spec["prompt"]]
+    if spec["where"] == "local" and key.split(":")[0] in ("orch", "rq", "builder") and os.path.isdir(READINGS):
+        args += ["--add-dir", READINGS]  # the Reading Desk library: notes, PDFs, catalogue (read-only use)
     if sid:
         args += ["--resume", sid]
     prompt = _compose(text, attachments)

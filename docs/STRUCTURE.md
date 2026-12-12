@@ -82,6 +82,9 @@ you + agent pick a direction/experiment (the agent names the paper it builds on)
  └▶ agent opens the RQ or runs the experiment
 you read it → Resolve → folded list
 ```
+Orchestrators and RQ/Op chats get the project's reference list in their instructions (the RQ/Op's own papers
+first, with notes path and reading status) and can read `~/Readings` (notes, PDFs, extracted text, CATALOGUE.md);
+they check it before proposing directions. Workers can't (cluster); their RQ/Op passes what's needed.
 
 Chat header: the current chat's line (its RQ/Op + open workers, or the orchestrator), then icons
 `👁 watch · ✋ come back · ▭ card · ⌄ all chats · A− A+ · focus`
