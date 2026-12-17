@@ -148,6 +148,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .litbadge{font-size:10px;font-weight:700;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px}.litbadge.known{background:#F3F4F6;color:#4B5563}.litbadge.verify{background:#FEF3C7;color:#B45309}.litbadge.lib{background:#DBEAFE;color:#1D4ED8}
 .litverify{background:#FFFBEB}.litgap{font-size:12.5px;background:#FEF2F2;color:#991B1B;border-radius:5px;padding:2px 6px;margin:3px 0}
 .litoursrow{margin:2px 0;font-size:12px}.litours{display:inline-block;border-radius:4px;padding:0 5px;margin:1px 2px;font-size:12px;text-decoration:none}.litours.rq{background:#EEF2FE;color:#2F4FB5}.litours.op{background:#E6F6F3;color:#0B7A6E}.litours.work{background:#F1F2F4;color:#374151}.litours.plain{background:#F9FAFB;color:#6B7280}
+.mathblk{overflow-x:auto;margin:6px 0;text-align:center}.katex{font-size:1.05em}
 .refrow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #F1F2F4}
 .kbrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #F1F2F4;font-size:13px}.wipbtn.on{color:#D97706 !important;background:#FEF3C7 !important}.wipbtn.on svg{fill:#FDE68A}.handbtn.on{color:#2563EB !important;background:#DBEAFE !important}.handbtn.on svg{fill:#BFDBFE}
 .wipeye{margin-right:4px;font-size:.95em}
@@ -214,6 +215,8 @@ details.round{margin:6px 0;border-left:2px solid #E5E7EB;padding-left:8px}detail
 <div id="drawer"></div>
 <div id="floats"></div>
 <div id="focus" style="display:none"></div>
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<script src="/vendor/katex/katex.min.js" defer onload="window.__katex=1;try{rerenderChats();if(S.page==='project'&&S.P)render()}catch(e){}"></script>
 <script>
 const S = { projects: [], proj: null, P: null, tab: new URLSearchParams(location.search).get('tab') || 'works', open: null, works: {}, chatKey: null, clusters: {}, cfg: {},
             side: true, drawer: null, floats: {}, chats: {}, drafts: {}, attach: {}, items: {} };
@@ -292,12 +295,29 @@ function chatBase(key) {
   if ((p[0] === 'rq' || p[0] === 'orch') && p[1]) return `/files/${p[1]}`;
   return null;
 }
+function texHTML(tex, display) {
+  if (!window.katex) return `<code>${esc(display ? '$$' + tex + '$$' : '$' + tex + '$')}</code>`;
+  try { return katex.renderToString(tex, { displayMode: display, throwOnError: false, output: 'html' }); }
+  catch (e) { return `<code>${esc(tex)}</code>`; }
+}
+function mathOut(s, keep) {
+  // Pull math out of one line (outside `code` spans) into placeholders that inline() leaves alone.
+  return s.split(/(`[^`]*`)/).map((seg, i) => i % 2 ? seg : seg
+    .replace(/\\\[(.+?)\\\]/g, (m, x) => keep(x, true))
+    .replace(/\$\$(.+?)\$\$/g, (m, x) => keep(x, true))
+    .replace(/\\\((.+?)\\\)/g, (m, x) => keep(x, false))
+    // $…$: no space just inside the dollars, not part of a price/variable ($5, $HOME), closing $ not followed by a digit
+    .replace(/(^|[^\\\w$])\$(?=\S)([^$\n]*?[^\s\\])\$(?![\w$])/g, (m, pre, x) => /^\d+([.,]\d+)?$/.test(x) ? m : pre + keep(x, false))
+  ).join('');
+}
 function md(src, base, chat) {
   let text = String(src || '');
+  const maths = [], keep = (tex, display) => { maths.push(texHTML(tex, display)); return `\u0000M${maths.length - 1}\u0000`; };
+  const unmath = (h) => h.replace(/\u0000M(\d+)\u0000/g, (m, i) => maths[+i]);
   if (!chat) text = text.replace(/\{[#.][^}\n]*\}/g, '');
   const lines = text.split('\n');
-  let out = [], code = null, lists = [], tbl = [], quote = [], para = [];  // lists: open (nested) lists, {t, ind}
-  const inline = (s) => esc(s)
+  let out = [], code = null, mblock = null, lists = [], tbl = [], quote = [], para = [];  // lists: open (nested) lists, {t, ind}
+  const inline = (s) => esc(mathOut(s, keep))
     .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, a, p) => chat ? chatFig(a, p, base) : base ? `<figure style="margin:8px 0"><img src="${base}/${p.replace(/\.pdf$/, '.png')}" alt="${a}"><figcaption class="cap">${a}</figcaption></figure>` : `<code>${p}</code>`)
     .replace(/`([^`]+)`/g, (m, c) => `<code>${c.replace(/\*/g, '&#42;').replace(/_/g, '&#95;')}</code>`)
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>')
@@ -312,6 +332,8 @@ function md(src, base, chat) {
   const flush = () => { flushP(); flushL(); flushT(); flushQ(); };
   for (const l of lines) {
     const f = /^\s*```(\S*)/.exec(l);
+    if (code === null && mblock === null && /^\s*(\$\$|\\\[)\s*$/.test(l)) { flush(); mblock = []; continue; }
+    if (mblock !== null) { if (/^\s*(\$\$|\\\])\s*$/.test(l)) { out.push(`<div class="mathblk">${texHTML(mblock.join('\n'), true)}</div>`); mblock = null; } else mblock.push(l); continue; }
     if (f) { if (code === null) { flush(); code = []; out.push(`<pre class="mono codeblk">${f[1] ? `<span class="lang">${esc(f[1])}</span>` : ''}`); } else { out[out.length - 1] += code.map(esc).join('\n') + '</pre>'; code = null; } continue; }
     if (code !== null) { code.push(l); continue; }
     if (!chat && (/^:::/.test(l) || /^\{\{</.test(l))) continue;
@@ -337,8 +359,9 @@ function md(src, base, chat) {
     flushL(); para.push(l);
   }
   if (code !== null) out[out.length - 1] += code.map(esc).join('\n') + '</pre>';
+  if (mblock !== null) out.push(`<pre class="mono codeblk">$$\n${esc(mblock.join('\n'))}</pre>`);  // unclosed: show as typed
   flush();
-  return out.join('\n');
+  return unmath(out.join('\n'));
 }
 const statusClass = (s) => ({ done: 'b-done', complete: 'b-done', running: 'b-running', planned: 'b-planned', obsolete: 'b-obsolete', 'handed-back': 'b-needs' }[s] || 'b-planned');
 

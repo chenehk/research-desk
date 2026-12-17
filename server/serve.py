@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import core  # noqa: E402
 
 for _t, _e in (("audio/ogg", ".opus"), ("audio/ogg", ".ogg"), ("audio/flac", ".flac"), ("audio/mpeg", ".mp3"),
-               ("audio/wav", ".wav"), ("audio/mp4", ".m4a"), ("video/mp4", ".mp4"), ("image/webp", ".webp")):
+               ("audio/wav", ".wav"), ("audio/mp4", ".m4a"), ("video/mp4", ".mp4"), ("image/webp", ".webp"),
+               ("font/woff2", ".woff2"), ("text/css", ".css"), ("text/javascript", ".js")):
     mimetypes.add_type(_t, _e)
 
 WEB = os.path.join(core.APP, "web")
@@ -80,6 +81,11 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = u.path
         try:
+            if p.startswith("/vendor/"):  # bundled page libraries (KaTeX)
+                full = os.path.realpath(os.path.join(WEB, unquote(p[1:])))
+                if not full.startswith(os.path.realpath(os.path.join(WEB, "vendor")) + os.sep) or not os.path.isfile(full):
+                    return self.send(404, {"error": "not found"})
+                return self.send_file(full)
             if p in ("/", "/index.html"):
                 return self.send(200, open(os.path.join(WEB, "index.html"), "rb").read(), "text/html; charset=utf-8")
             if p == "/api/projects":

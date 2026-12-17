@@ -141,7 +141,7 @@ Never by hand, never in `papers/…/explorations/`.
 ```
 Mac  ~/Projects/research-desk/    (app repo)
 ├── server/       serve.py (HTTP, API), core.py (all logic)
-├── web/          index.html, the whole page
+├── web/          index.html, the whole page; vendor/katex (math rendering, bundled, MIT)
 ├── agents/       role prompts (orchestrator, rq, op, worker…)
 ├── config/       clusters.json, approvals.json, compute_watch.json
 │                 site.json   your details (never committed)
