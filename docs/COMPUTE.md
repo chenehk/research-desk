@@ -1,6 +1,6 @@
 ### How compute works
 
-*Kept up to date by the compute agent. Last change: 2026-12-17 (DeltaAI holds paused for the 3 training chains).*
+*Kept up to date by the compute agent. Last change: 2026-12-18 (Babel needs the CMU VPN from 12-19).*
 
 "GPUs available" on a card = free GPUs in your running holds + what ONE interactive job could get now
 (the best single interactive partition, 0 if you already have an interactive job).
@@ -13,7 +13,8 @@
  ├── shared SSH connections ── you log in once per cluster (password + Duo)
  │     ├── delta ─────► Delta    A40 · A100           (x86_64)
  │     ├── dtai  ─────► DeltaAI  GH200 120GB          (aarch64)
- │     ├── babel ─────► Babel    L40S · A6000 · A100  (x86_64, /data only inside a job)
+ │     ├── babel ═VPN═► Babel    L40S · A6000 · A100  (x86_64, /data only inside a job)
+ │     │                  connect the CMU VPN (Cisco Secure Client) first; jobs keep running if it drops
  │     └── psc   ─ ─ ─► PSC      under maintenance
  │
  ├── poller, every 2 min (read-only)

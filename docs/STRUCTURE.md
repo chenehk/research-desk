@@ -219,6 +219,9 @@ GPU-queue entries (no Slurm id): listed on the work's card (pending/running/done
 - **Job requests:** a red banner, plus the icon next to Refresh on Compute. Approve or Reject there. Your decision
   goes to the compute chat as your own message.
 - **Logins:** red dots and the sidebar "Log in" button when a cluster or the Babel session needs you.
+- **Unreachable** (e.g. Babel without the CMU VPN): Log in and the session start first try a TCP connect to the
+  cluster's SSH port; if it fails the card says "Connect the <vpn> first, then Log in" (`vpn` in clusters.json) and
+  nothing is started. A poll that can't reach the host shows "VPN down? … unreachable" and raises no job alerts.
 
 ## Git rules
 

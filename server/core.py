@@ -72,7 +72,40 @@ def ssh(host, cmd, timeout=60, inp=None):
 
 
 
-LOGINS = {}  # cluster id -> {"state": "waiting"|"ok"|"timeout", "t": ...}
+_REACH = {}  # host -> (time, ok)
+
+
+def reachable(host, ttl=30):
+    """Can this Mac open a TCP connection to the cluster's SSH port right now? (Babel needs the CMU VPN.) The real
+    host and port come from `ssh -G` (ssh_config aliases, ProxyJump: the first jump host is what must be reachable)."""
+    import socket
+    hit = _REACH.get(host)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    try:
+        g = subprocess.run(["ssh", "-G", host], capture_output=True, text=True, timeout=10).stdout
+        cfg = dict(l.split(" ", 1) for l in g.splitlines() if " " in l)
+        target, port = cfg.get("hostname", host), int(cfg.get("port", "22"))
+        jump = cfg.get("proxyjump", "none")
+        if jump and jump != "none":
+            first = jump.split(",")[0]
+            j = dict(l.split(" ", 1) for l in subprocess.run(["ssh", "-G", first], capture_output=True, text=True, timeout=10).stdout.splitlines() if " " in l)
+            target, port = j.get("hostname", first), int(j.get("port", "22"))
+        with socket.create_connection((target, port), timeout=3):
+            ok = True
+    except Exception:
+        ok = False
+    _REACH[host] = (time.time(), ok)
+    return ok
+
+
+def unreachable_note(c):
+    vpn = c.get("vpn")
+    return (f"Connect the {vpn} first, then Log in" if vpn else
+            f"{c.get('host')} can't be reached from this Mac: check the network or VPN, then Log in")
+
+
+LOGINS = {}  # cluster id -> {"state": "waiting"|"ok"|"timeout"|"unreachable", "t": ...}
 
 
 def open_login(cid):
@@ -83,6 +116,9 @@ def open_login(cid):
     if not c or c.get("disabled"):
         raise ValueError(f"no enabled cluster {cid}")
     host = c["host"]
+    if not master_ok(host) and not reachable(host, ttl=0):
+        LOGINS[cid] = {"state": "unreachable", "note": unreachable_note(c), "t": now()}
+        return LOGINS[cid]
     if master_ok(host):
         LOGINS[cid] = {"state": "ok", "t": now()}
         if c.get("gateway"):
@@ -155,6 +191,8 @@ def _start_gateway(cid):
     if not gw.get("sbatch"):
         return None
     host = c["host"]
+    if not master_ok(host) and not reachable(host, ttl=0):
+        return _gw_set(cid, state="failed", note=unreachable_note(c), wanted=True)
     cur = gateway_state().get(cid) or {}
     if cur.get("job") and cur.get("state") in ("pending", "running", "configuring") and time.time() - cur.get("started_ts", 0) < 120:
         return cur
@@ -247,7 +285,10 @@ def poll_cluster(cid, c):
         return st
     host = c["host"]
     if not master_ok(host):
-        st.update(state="disconnected", note=f"run `ssh {host}` once to log in")
+        if not reachable(host):
+            st.update(state="unreachable", note=("VPN down? " if c.get("vpn") else "") + f"{c.get('name', cid)} unreachable · " + unreachable_note(c))
+        else:
+            st.update(state="disconnected", note=f"run `ssh {host}` once to log in")
         return st
     st["state"] = "connected"
     rc, out, err = ssh(host, "squeue --me -h -o '%i|%j|%P|%T|%M|%l|%b|%R|%S'")
@@ -256,6 +297,8 @@ def poll_cluster(cid, c):
         # Keep the last good list and mark the cluster stale, so job-end checks skip it this round.
         prev = (rjson(CLUSTER_STATE, {}) or {}).get(cid) or {}
         st.update(state="stale", jobs=prev.get("jobs") or [], note=f"squeue failed ({rc}): {(err or out).strip()[:160]}")
+        if not reachable(host, ttl=0):  # the network path is gone (VPN dropped): say so; job checks skip non-connected clusters
+            st.update(state="unreachable", note=("VPN down? " if c.get("vpn") else "") + f"{c.get('name', cid)} unreachable · " + unreachable_note(c))
         if prev.get("gpuq"):
             st["gpuq"] = prev["gpuq"]
         return st

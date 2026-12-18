@@ -39,6 +39,7 @@
     "babel": {
       "name": "Babel", "host": "babel", "hw": "A6000 · L40S · A100", "arch": "x86_64",
       "root": "/path/to/babel/data", "fs_shared_with": [],
+      "network": "From 2026-12-19 reachable only via the CMU VPN (Cisco Secure Client on the Mac; Andrew ID + Duo). Connect the VPN before 'ssh babel'; Babel jobs keep running when it drops.",
       "accounts": {"gpu": "<babel-account>"},
       "usage_cmd": "sshare -U -u <user>", "quota_cmd": null,
       "limits": {"user_cap_gpus_running": 8, "user_cap_note": "User's own cap (2026-12-07), not a Slurm limit: at most 8 GPUs running at once across all our Babel jobs, gateway included. Checked before each submit."},
