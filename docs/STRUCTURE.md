@@ -84,6 +84,15 @@ you + agent pick a direction/experiment (the agent names the paper it builds on)
  └▶ agent opens the RQ or runs the experiment
 you read it → Resolve → folded list
 ```
+
+References, two owners:
+```
+Top-down   orchestrator  litreview.json   question tree; node {id, question, papers, gap, ours}
+Bottom-up  each RQ/Op    references.json  ref.py add … --rq <self> --section <role> [--node <tree node id>]
+           sections: motivation · method · baseline · data · evaluation · related (or own word)
+           ref.py <p> set <id> …  re-files; a paper the tree lacks → fyi to the orchestrator
+Tab: Bottom-up fold per RQ/Op grouped by section; a tree node also lists references pinned to it
+```
 Orchestrators and RQ/Op chats get the project's reference list in their instructions (the RQ/Op's own papers
 first, with notes path and reading status) and can read `~/Readings` (notes, PDFs, extracted text, CATALOGUE.md);
 they check it before proposing directions. Workers can't (cluster); their RQ/Op passes what's needed.

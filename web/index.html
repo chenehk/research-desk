@@ -144,7 +144,7 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .doing{color:#6B7280;font-weight:400;font-size:12px;text-transform:none;letter-spacing:0}
 .artlink{display:inline-block;font-weight:600;color:#1D4ED8;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:1px 8px;margin:2px 0;text-decoration:none}.artlink:hover{background:#DBEAFE}
 .refsec{margin:6px 0}.refsec>summary{cursor:pointer;font-size:14px;padding:4px 0}.refsecbody{padding-left:6px}
-.refsecbody>.refsec>summary{font-size:13.5px}.refrqname{font-weight:600}.refrqname.rq{color:#2F4FB5}.refrqname.op{color:#0B7A6E}
+.refsecbody>.refsec>summary{font-size:13.5px}.refrqname{font-weight:600}.refsechead{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#6B7280;margin:8px 0 0}.refrqname.rq{color:#2F4FB5}.refrqname.op{color:#0B7A6E}
 .littree{margin-bottom:12px}.litnode{border-left:2px solid #E5E7EB;padding-left:8px;margin:4px 0}.litnode>summary{cursor:pointer;font-size:13.5px}
 .litbody{padding:2px 0 4px 4px}.litq{font-size:13px;color:#374151;font-style:italic;margin:2px 0}.litpapers{margin:3px 0;padding-left:18px;font-size:13px}.litpapers li{margin:2px 0}
 .litbadge{font-size:10px;font-weight:700;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px}.litbadge.known{background:#F3F4F6;color:#4B5563}.litbadge.verify{background:#FEF3C7;color:#B45309}.litbadge.lib{background:#DBEAFE;color:#1D4ED8}
@@ -714,6 +714,8 @@ function litHTML(lit) {
     const body = `${n.question ? `<div class="litq">${esc(n.question)}</div>` : ''}
       ${(n.ours || []).length ? `<div class="litoursrow"><span class="hint">ours:</span> ${n.ours.map(idLink).join(' ')}</div>` : ''}
       ${ps.length ? `<ul class="litpapers">${ps.map(paper).join('')}</ul>` : ''}
+      ${(() => { const have = new Set(ps.map((p) => base(p.slug)).filter(Boolean)); const pinned = refs.filter((r) => r.node && r.node === n.id && !(r.slug && have.has(r.slug)));
+        return pinned.length ? `<div class="hint" style="font-size:11.5px;margin-top:2px">recorded by RQs/Ops:</div><ul class="litpapers">${pinned.map((r) => `<li>${r.slug ? `<a href="http://localhost:8765/#paper=${encodeURIComponent(r.slug)}" target="_blank" rel="noopener">${esc(r.title || r.slug)}</a>` : esc(r.title || r.url || '')}${r.rq && itemById(r.rq) ? ` <span class="hint">· ${esc(itemName(itemById(r.rq)))}${r.section ? ', ' + esc(r.section) : ''}</span>` : ''}${r.status === 'resolved' ? ' <span class="rstat" style="color:#15803D;background:#DCFCE7">✓ resolved</span>' : ''}</li>`).join('')}</ul>` : ''; })()}
       ${n.gap ? `<div class="litgap"><b>Gap:</b> ${esc(n.gap)}</div>` : ''}
       ${n.note ? `<div class="hint" style="font-size:12px">${esc(n.note)}</div>` : ''}
       ${kids.map((c) => node(c, dep + 1)).join('')}`;
@@ -737,7 +739,7 @@ function renderRefs(fresh) {
   const rstat = (r) => { const s = RS[r.reading]; return s ? ` <span class="rstat" style="color:${s[1]};background:${s[2]}" title="Status on the Reading Desk">${s[0]}</span>` : ''; };
   const item = (r, resolved) => `<div class="refrow ${resolved ? 'jdim' : ''}"><div style="flex:1;min-width:0"><div>${rdLink(r)}${rstat(r)}</div>
       ${r.why ? `<div style="font-size:13px">${esc(r.why)}</div>` : ''}
-      <div class="hint" style="font-size:11.5px">${to(r) ? 'for ' + to(r) + ' · ' : ''}${esc(who(r.from))} · ${esc((r.t || '').slice(0, 10))}${resolved && r.resolved ? ' · resolved ' + esc(r.resolved.slice(0, 10)) : ''}</div></div>
+      <div class="hint" style="font-size:11.5px">${r.node ? `<span title="literature-review node">⊂ ${esc(r.node)}</span> · ` : ''}${to(r) ? 'for ' + to(r) + ' · ' : ''}${esc(who(r.from))} · ${esc((r.t || '').slice(0, 10))}${resolved && r.resolved ? ' · resolved ' + esc(r.resolved.slice(0, 10)) : ''}</div></div>
     <span style="display:flex;gap:4px;flex:none">${r.slug || resolved ? `<button class="btn" onclick="resolveRef(${r.id}, ${!resolved})">${resolved ? 'Reopen' : 'Resolve'}</button>` : ''}${r.status === 'failed' ? `<button class="ghost" title="Remove" onclick="delRef(${r.id})">×</button>` : ''}</span></div>`;
   // Two views, each foldable (open/closed remembered while the page is open):
   //  top-down = the literature review tree; bottom-up = per RQ/Op, its references (linked to it or to its works)
@@ -767,7 +769,11 @@ function renderRefs(fresh) {
     const op = mine.filter((x) => x.status !== 'resolved'), dn = mine.filter((x) => x.status === 'resolved');
     if (!mine.length && !tp.length) return '';
     const sum = `<span class="refrqname ${r.type === 'op' ? 'op' : 'rq'}">${esc(itemName(r))}</span> <span class="hint">${op.length} to read${dn.length ? ` · ${dn.length} resolved` : ''}${tp.length ? ` · ${tp.length} in the review` : ''}</span>`;
-    return fold('refrq:' + r.id, false, sum, `${op.map((x) => item(x, false)).join('')}${dn.map((x) => item(x, true)).join('')}
+    const SEC = ['motivation', 'method', 'baseline', 'data', 'evaluation', 'related'];
+    const secs = [...SEC.filter((s) => mine.some((x) => x.section === s)), ...[...new Set(mine.map((x) => x.section).filter((s) => s && !SEC.includes(s)))]];
+    const bySec = (s) => { const g = mine.filter((x) => (s ? x.section === s : !x.section));
+      return g.length ? `${secs.length ? `<div class="refsechead">${esc(s || 'not sorted')}</div>` : ''}${g.filter((x) => x.status !== 'resolved').map((x) => item(x, false)).join('')}${g.filter((x) => x.status === 'resolved').map((x) => item(x, true)).join('')}` : ''; };
+    return fold('refrq:' + r.id, false, sum, `${secs.map(bySec).join('')}${bySec(null)}
       ${tp.length ? `<div class="kv" style="margin-top:4px">From the literature review</div><ul class="litpapers">${tp.map(tpLine).join('')}</ul>` : ''}`);
   }).filter(Boolean);
   const rest = rs.filter((x) => !linked.has(x.id));

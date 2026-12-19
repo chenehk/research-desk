@@ -2,7 +2,11 @@
 """A project's references (projects/<p>/references.json, the References tab), through the desk.
 
     python3 tools/ref.py <project> add <url | reading-desk-slug> --why "<what we take from it>" [--rq <id>] [--work <id>]
+                                       [--section motivation|method|baseline|data|evaluation|related] [--node <tree node id>]
+    python3 tools/ref.py <project> set <ref id> [--rq <id>] [--work <id>] [--section …] [--node …] [--why …]
     python3 tools/ref.py <project> list
+
+section: the paper's role for the RQ/Op (bottom-up view); node: the literature-review tree node it belongs to (top-down).
 
 add: for the paper behind a direction or experiment the user chose. A URL is queued on the Reading Desk (it
 files the PDF and notes in a few minutes) and tagged with the project; a slug of a paper already there is tagged
@@ -31,7 +35,10 @@ def main():
             pos.append(x)
     if len(pos) >= 2 and pos[1] == "add" and len(pos) == 3:
         r = call("/api/ref", {"project": pos[0], "op": "add", "src": pos[2], "why": opts.get("why", ""),
-                              "rq": opts.get("rq"), "work": opts.get("work"), "from": os.environ.get("DESK_AGENT", "user")})
+                              "rq": opts.get("rq"), "work": opts.get("work"), "from": os.environ.get("DESK_AGENT", "user"),
+                              "section": opts.get("section"), "node": opts.get("node")})
+    elif len(pos) == 3 and pos[1] == "set":
+        r = call("/api/ref", {"project": pos[0], "op": "set", "id": pos[2], **{k: opts.get(k) for k in ("rq", "work", "section", "node", "why")}})
     elif len(pos) == 2 and pos[1] == "list":
         r = call(f"/api/refs?project={pos[0]}")
     else:

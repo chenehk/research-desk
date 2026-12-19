@@ -1504,7 +1504,10 @@ def _rd_tag(proj, slug):
     return meta
 
 
-def ref_add(proj, src, why="", rq=None, work=None, frm=""):
+REF_SECTIONS = ("motivation", "method", "baseline", "data", "evaluation", "related")
+
+
+def ref_add(proj, src, why="", rq=None, work=None, frm="", section=None, node=None):
     """src: a URL (queued on the Reading Desk) or the slug of a paper already there."""
     src = (src or "").strip()
     if not src:
@@ -1523,7 +1526,7 @@ def ref_add(proj, src, why="", rq=None, work=None, frm=""):
             _refs_save(proj, rs)
             return {**same, "duplicate": True}
         e = {"id": max([r["id"] for r in rs] or [0]) + 1, "why": why.strip(), "rq": rq, "work": work, "from": frm,
-             "t": now(), "status": "adding"}
+             "t": now(), "status": "adding", **({"section": section.strip().lower()} if section else {}), **({"node": node.strip()} if node else {})}
         meta = _rd_paper(src)
         if meta:
             e.update(slug=src, title=meta.get("short") or meta.get("title") or src, status="open")
@@ -1565,6 +1568,19 @@ def _ref_set(proj, rid, **kw):
             if r["id"] == rid:
                 r.update(kw)
         _refs_save(proj, rs)
+
+
+def ref_set(proj, rid, **kw):
+    """Re-file an entry: rq, work, section (its role for the RQ/Op), node (literature-tree node id), why."""
+    keep = {k: (v.strip().lower() if k == "section" and isinstance(v, str) else v) for k, v in kw.items()
+            if k in ("rq", "work", "section", "node", "why") and v is not None}
+    if keep.get("rq") and not rq_get(proj, keep["rq"]):
+        raise ValueError(f"no RQ/Op {keep['rq']} in {proj}")
+    if not any(r["id"] == int(rid) for r in refs_load(proj)):
+        raise ValueError(f"no reference {rid}")
+    _ref_set(proj, int(rid), **keep)
+    threading.Thread(target=mac_sync, args=(proj,), daemon=True).start()
+    return next(r for r in refs_load(proj) if r["id"] == int(rid))
 
 
 def ref_resolve(proj, rid, on=True):
@@ -1654,11 +1670,19 @@ def reading_note(proj, rid=None):
 
 def ref_note(proj):
     """The references part of orchestrator / RQ / worker instructions."""
-    return ("\n\n## References (the References tab)\nWhen you suggest a direction or an experiment, say which paper it builds on "
+    return ("\n\n## References: two views, two owners\n"
+            "- Top-down (the orchestrator): `litreview.json` in the project, the question tree; each node has an `id` and its "
+            "`papers` ({title, authors, year, status lib|known|verify, slug, why}). The orchestrator keeps it current.\n"
+            "- Bottom-up (each RQ/Op chat): its own reading list in the reference list, one entry per paper with a `--section` "
+            "(its role for this RQ/Op: " + ", ".join(REF_SECTIONS) + ", or a short word of your own) and, when the paper fits a "
+            "tree node, `--node <node id>`. Re-file an entry with `ref.py " + proj + " set <id> [--rq …] [--section …] [--node …] "
+            "[--why …]`; `ref.py " + proj + " list` shows ids. When an RQ/Op records a paper the tree lacks, it tells the "
+            "orchestrator (ask.py --fyi) so the tree gets it too.\n"
+            "When you suggest a direction or an experiment, say which paper it builds on "
             "(a similar approach, or earlier work on the same problem). When the user chooses it: record the paper with "
             f"`python3 {APP}/tools/ref.py {proj} add <url-or-reading-desk-slug> --why \"<what we take from it, one line>\" "
-            "[--rq <rq/op id>] [--work <work id>]` (workers: an outbox line "
-            "`{\"to\": \"ref\", \"url\": \"…\", \"text\": \"<why>\", \"rq\": \"…\"}`). It adds the paper to the Reading Desk "
+            "[--rq <rq/op id>] [--work <work id>] [--section <role>] [--node <tree node id>]` (workers: an outbox line "
+            "`{\"to\": \"ref\", \"url\": \"…\", \"text\": \"<why>\", \"rq\": \"…\", \"section\": \"…\"}`). It adds the paper to the Reading Desk "
             "with this project's tag and lists it on the References tab, linked to the RQ/work; then open the RQ or "
             "run the experiment as agreed. The user reads it and marks it resolved there.")
 
@@ -1933,7 +1957,8 @@ def deliver_outbox(key, spec, depth=0):
             continue
         if to == "ref":
             try:
-                r = ref_add(proj, m.get("url") or m.get("slug") or "", text, m.get("rq"), m.get("work") or wid, frm=key)
+                r = ref_add(proj, m.get("url") or m.get("slug") or "", text, m.get("rq"), m.get("work") or wid, frm=key,
+                            section=m.get("section"), node=m.get("node"))
                 chat_append(key, {"t": now(), "role": "system", "text": f"→ reference [{r['id']}]: {r.get('title') or r.get('url')} ({r['status']})"})
             except Exception as ex:
                 chat_append(key, {"t": now(), "role": "system", "text": f"(reference not added: {ex})"})

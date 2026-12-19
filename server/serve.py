@@ -186,12 +186,15 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/ref":
                 op, pr = b.get("op", "add"), b["project"]
                 if op == "add":
-                    return self.send(200, core.ref_add(pr, b.get("src", ""), b.get("why", ""), b.get("rq"), b.get("work"), b.get("from", "")))
+                    return self.send(200, core.ref_add(pr, b.get("src", ""), b.get("why", ""), b.get("rq"), b.get("work"), b.get("from", ""),
+                                                       b.get("section"), b.get("node")))
+                if op == "set":
+                    return self.send(200, core.ref_set(pr, b["id"], **{k: b.get(k) for k in ("rq", "work", "section", "node", "why")}))
                 if op == "resolve":
                     return self.send(200, core.ref_resolve(pr, b["id"], b.get("on", True)))
                 if op == "delete":
                     return self.send(200, core.ref_delete(pr, b["id"]))
-                return self.send(400, {"error": "op is add, resolve or delete"})
+                return self.send(400, {"error": "op is add, set, resolve or delete"})
             if p == "/api/kb":
                 op = b.get("op", "add")
                 if op == "add":
