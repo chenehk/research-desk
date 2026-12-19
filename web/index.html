@@ -143,6 +143,8 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .lightbox figcaption{color:#F3F4F6;font-size:14px;max-width:80ch;text-align:center}
 .doing{color:#6B7280;font-weight:400;font-size:12px;text-transform:none;letter-spacing:0}
 .artlink{display:inline-block;font-weight:600;color:#1D4ED8;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:1px 8px;margin:2px 0;text-decoration:none}.artlink:hover{background:#DBEAFE}
+.refsec{margin:6px 0}.refsec>summary{cursor:pointer;font-size:14px;padding:4px 0}.refsecbody{padding-left:6px}
+.refsecbody>.refsec>summary{font-size:13.5px}.refrqname{font-weight:600}.refrqname.rq{color:#2F4FB5}.refrqname.op{color:#0B7A6E}
 .littree{margin-bottom:12px}.litnode{border-left:2px solid #E5E7EB;padding-left:8px;margin:4px 0}.litnode>summary{cursor:pointer;font-size:13.5px}
 .litbody{padding:2px 0 4px 4px}.litq{font-size:13px;color:#374151;font-style:italic;margin:2px 0}.litpapers{margin:3px 0;padding-left:18px;font-size:13px}.litpapers li{margin:2px 0}
 .litbadge{font-size:10px;font-weight:700;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px}.litbadge.known{background:#F3F4F6;color:#4B5563}.litbadge.verify{background:#FEF3C7;color:#B45309}.litbadge.lib{background:#DBEAFE;color:#1D4ED8}
@@ -737,10 +739,44 @@ function renderRefs(fresh) {
       ${r.why ? `<div style="font-size:13px">${esc(r.why)}</div>` : ''}
       <div class="hint" style="font-size:11.5px">${to(r) ? 'for ' + to(r) + ' · ' : ''}${esc(who(r.from))} · ${esc((r.t || '').slice(0, 10))}${resolved && r.resolved ? ' · resolved ' + esc(r.resolved.slice(0, 10)) : ''}</div></div>
     <span style="display:flex;gap:4px;flex:none">${r.slug || resolved ? `<button class="btn" onclick="resolveRef(${r.id}, ${!resolved})">${resolved ? 'Reopen' : 'Resolve'}</button>` : ''}${r.status === 'failed' ? `<button class="ghost" title="Remove" onclick="delRef(${r.id})">×</button>` : ''}</span></div>`;
-  splitView(`${S.lit && S.litProj === S.proj ? litHTML(S.lit) : ''}<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px">References</h2><span class="hint">Reading Desk tag: ${esc(S.refsTag || '')}</span></div>
-    <div class="hint">Papers behind the directions and experiments you chose. Agents add them (they go to the Reading Desk with this project's tag); resolve one once you've read and digested it.</div>
-    ${open.length ? open.map((r) => item(r, false)).join('') : '<div class="hint" style="margin-top:8px">Nothing to read right now.</div>'}
-    ${done.length ? `<details><summary class="sec" style="cursor:pointer">Resolved (${done.length})</summary>${done.map((r) => item(r, true)).join('')}</details>` : ''}`);
+  // Two views, each foldable (open/closed remembered while the page is open):
+  //  top-down = the literature review tree; bottom-up = per RQ/Op, its references (linked to it or to its works)
+  //  plus the review-tree papers whose node names it or its works; then what isn't linked to any RQ/Op.
+  S.litOpen = S.litOpen || {};
+  const fold = (k, def, sum, body) => `<details class="refsec" data-k="${esc(k)}" ontoggle="(S.litOpen=S.litOpen||{})[this.dataset.k]=this.open" ${(k in S.litOpen ? S.litOpen[k] : def) ? 'open' : ''}><summary>${sum}</summary><div class="refsecbody">${body}</div></details>`;
+  const items = (S.P.rqs || []).filter((r) => !['dropped', 'idea'].includes(r.status));
+  const ofRq = (r) => rs.filter((x) => x.rq === r.id || (x.work && (r.works || []).includes(x.work)) || (x.also || []).some((a) => a.rq === r.id || (a.work && (r.works || []).includes(a.work))));
+  const treePapers = (r) => {  // review-tree papers on nodes whose "ours" names this RQ/Op or one of its works
+    if (!S.lit || S.litProj !== S.proj || !S.lit.root) return [];
+    const ids = [r.id, ...(r.works || [])].map((x) => x.toLowerCase()), out = [];
+    const walk = (n) => { const ours = (n.ours || []).join(' ').toLowerCase();
+      if (ids.some((id) => new RegExp('\\b' + id.replace(/[-]/g, '\\-') + '\\b').test(ours) || (id.startsWith('exp-') && ours.includes(id.slice(0, 7)))))
+        (n.papers || []).forEach((p) => out.push({ p, node: n.title || n.id }));
+      (n.children || []).forEach(walk); };
+    walk(S.lit.root); return out;
+  };
+  const base = (s) => String(s || '').split('/').pop();
+  const tpLine = (x) => { const p = x.p, who = [p.authors, p.year].filter(Boolean).join(', ');
+    const t_ = p.status === 'lib' && p.slug ? `<a href="http://localhost:8765/#paper=${encodeURIComponent(base(p.slug))}" target="_blank" rel="noopener">${esc(p.title || '')}</a>` : esc(p.title || '');
+    return `<li class="${p.status === 'verify' ? 'litverify' : ''}">${t_}${who ? ` <span class="hint">(${esc(who)})</span>` : ''}${p.status && p.status !== 'lib' ? ` <span class="litbadge ${esc(p.status)}">${esc(p.status)}</span>` : ''} <span class="hint">· ${esc(x.node)}</span>${p.why ? `<div class="hint" style="font-size:12px">${esc(p.why)}</div>` : ''}</li>`; };
+  const linked = new Set();
+  const groups = items.map((r) => {
+    const mine = ofRq(r); mine.forEach((x) => linked.add(x.id));
+    const slugs = new Set(mine.map((x) => x.slug).filter(Boolean));
+    const tp = treePapers(r).filter((x) => !slugs.has(base(x.p.slug)));
+    const op = mine.filter((x) => x.status !== 'resolved'), dn = mine.filter((x) => x.status === 'resolved');
+    if (!mine.length && !tp.length) return '';
+    const sum = `<span class="refrqname ${r.type === 'op' ? 'op' : 'rq'}">${esc(itemName(r))}</span> <span class="hint">${op.length} to read${dn.length ? ` · ${dn.length} resolved` : ''}${tp.length ? ` · ${tp.length} in the review` : ''}</span>`;
+    return fold('refrq:' + r.id, false, sum, `${op.map((x) => item(x, false)).join('')}${dn.map((x) => item(x, true)).join('')}
+      ${tp.length ? `<div class="kv" style="margin-top:4px">From the literature review</div><ul class="litpapers">${tp.map(tpLine).join('')}</ul>` : ''}`);
+  }).filter(Boolean);
+  const rest = rs.filter((x) => !linked.has(x.id));
+  if (rest.length) groups.push(fold('refrq:-', false, `<span class="refrqname">Not linked to an RQ/Op</span> <span class="hint">${rest.filter((x) => x.status !== 'resolved').length} to read</span>`,
+    rest.filter((x) => x.status !== 'resolved').map((x) => item(x, false)).join('') + rest.filter((x) => x.status === 'resolved').map((x) => item(x, true)).join('')));
+  splitView(`<div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:14px">References</h2><span class="hint">Reading Desk tag: ${esc(S.refsTag || '')} · ${open.length} to read, ${done.length} resolved</span></div>
+    ${S.lit && S.litProj === S.proj ? fold('refsec:top', true, '<b>Top-down</b> <span class="hint">the literature review: questions → papers, gaps, our work</span>', litHTML(S.lit)) : ''}
+    ${fold('refsec:bottom', true, '<b>Bottom-up</b> <span class="hint">references for each RQ/Op</span>',
+      `<div class="hint" style="margin-bottom:4px">Papers behind the directions and experiments you chose; resolve one once you've read and digested it.</div>${groups.join('') || '<div class="hint">No references yet.</div>'}`)}`);
 }
 async function resolveRef(id, on) { const r = await api('/api/ref', { project: S.proj, op: 'resolve', id, on }); if (r.error) return alert(r.error); loadRefs(); }
 async function delRef(id) { if (!confirm('Remove this reference?')) return; await api('/api/ref', { project: S.proj, op: 'delete', id }); loadRefs(); }

@@ -61,8 +61,9 @@ Page tabs:
   "◐ Open" (not done, no job in the queue), "✓ Done".
 - **Results**: concluded RQs and done Ops only.
 - **Ideas**: plain text lists, no chat. *promote to RQ* gives it a chat; *plan it there* sends a work idea to its RQ/Op chat.
-- **References**: the literature review tree (if `litreview.json` exists: questions → papers, gaps, our
-  RQs/works), then papers behind directions/experiments you chose, each linked to its Reading Desk page and the
+- **References**, two foldable views: **Top-down** = the literature review tree (if `litreview.json` exists:
+  questions → papers, gaps, our RQs/works); **Bottom-up** = one fold per RQ/Op with its references + the review
+  papers naming it, then "Not linked". References are papers behind directions/experiments you chose, each linked to its Reading Desk page and the
   RQ/work it backs, with its Reading Desk status (to read · reading · read); **Resolve** once read (resolved ones fold below).
 - **Notes**: your free note for the project (saves as you type; Preview renders Markdown).
 - **Paper**, **Log**.
