@@ -144,7 +144,8 @@ button>.reddot{position:absolute;top:3px;right:3px;margin:0}
 .doing{color:#6B7280;font-weight:400;font-size:12px;text-transform:none;letter-spacing:0}
 .artlink{display:inline-block;font-weight:600;color:#1D4ED8;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:1px 8px;margin:2px 0;text-decoration:none}.artlink:hover{background:#DBEAFE}
 .refsec{margin:6px 0}.refsec>summary{cursor:pointer;font-size:14px;padding:4px 0}.refsecbody{padding-left:6px}
-.refsecbody>.refsec>summary{font-size:13.5px}.refrqname{font-weight:600}.refsechead{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#6B7280;margin:8px 0 0}.refrqname.rq{color:#2F4FB5}.refrqname.op{color:#0B7A6E}
+.refsecbody>.refsec>summary{font-size:13.5px}.claim{color:#1F2937}.cite{color:#9CA3AF;font-size:.92em;text-decoration:none}a.cite:hover{color:#2563EB;text-decoration:underline}
+.refrqname{font-weight:600}.refsechead{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#6B7280;margin:8px 0 0}.refrqname.rq{color:#2F4FB5}.refrqname.op{color:#0B7A6E}
 .littree{margin-bottom:12px}.litnode{border-left:2px solid #E5E7EB;padding-left:8px;margin:4px 0}.litnode>summary{cursor:pointer;font-size:13.5px}
 .litbody{padding:2px 0 4px 4px}.litq{font-size:13px;color:#374151;font-style:italic;margin:2px 0}.litpapers{margin:3px 0;padding-left:18px;font-size:13px}.litpapers li{margin:2px 0}
 .litbadge{font-size:10px;font-weight:700;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px}.litbadge.known{background:#F3F4F6;color:#4B5563}.litbadge.verify{background:#FEF3C7;color:#B45309}.litbadge.lib{background:#DBEAFE;color:#1D4ED8}
@@ -685,6 +686,17 @@ async function loadRefs() {
 // Literature review tree (projects/<p>/litreview.json, written by the orchestrator): a collapsible top-down tree of
 // questions; each node lists its papers (lib = in the Reading Desk, linked; known; verify = check before citing),
 // a gap line, and chips for our RQs/Ops/works. A paper also on the reference list shows its reading state.
+function oneSentence(s) {
+  s = String(s || '').trim(); if (!s) return '';
+  const m = s.match(/^(.{20,}?[.!?])(\s|$)/) || s.match(/^(.{20,}?);\s/);
+  const out = m ? m[1] : s; return out.length > 220 ? out.slice(0, 217).replace(/\s+\S*$/, '') + '…' : out;
+}
+function citeHTML(title, slug, who) {
+  // faint citation after the claim, e.g. "YODAS v3 (Chen et al., 2026)"; links to the Reading Desk when the paper is there
+  const label = esc(title || slug || '') + (who && !String(title || '').includes('(') ? ` (${esc(who)})` : '');
+  const s = String(slug || '').split('/').pop();
+  return s ? `<a class="cite" href="http://localhost:8765/#paper=${encodeURIComponent(s)}" target="_blank" rel="noopener" title="Open on the Reading Desk">${label}</a>` : `<span class="cite">${label}</span>`;
+}
 function litHTML(lit) {
   if (!lit || !lit.root) return '';
   const refs = S.refs || [], base = (s) => String(s || '').split('/').pop();
@@ -702,10 +714,11 @@ function litHTML(lit) {
   const RS = { 'want to read': 'to read', reading: 'reading', skimmed: 'skimmed', read: 'read' };
   const paper = (p) => {
     const r = refOf(p), who = [p.authors, p.year].filter(Boolean).join(', ');
-    const name = `${esc(p.title || '')}${who ? ` <span class="hint">(${esc(who)})</span>` : ''}`;
-    const title = p.status === 'lib' && p.slug ? `<a href="http://localhost:8765/#paper=${encodeURIComponent(base(p.slug))}" target="_blank" rel="noopener">${name}</a>` : name;
+    const claim = p.claim || (r && r.claim) || oneSentence(p.why);
+    const cite = citeHTML(p.title, p.status === 'lib' ? p.slug : '', who);
+    const title = claim ? `<span class="claim">${esc(claim)}</span> ${cite}` : cite;
     const st = r ? (r.status === 'resolved' ? '<span class="rstat" style="color:#15803D;background:#DCFCE7">✓ resolved</span>' : r.reading ? `<span class="rstat" style="color:#1D4ED8;background:#DBEAFE">${esc(RS[r.reading] || r.reading)}</span>` : '') : '';
-    return `<li class="${p.status === 'verify' ? 'litverify' : ''}">${title} ${badge[p.status] || ''}${st}${p.why ? `<div class="hint" style="font-size:12px">${esc(p.why)}</div>` : ''}</li>`;
+    return `<li class="${p.status === 'verify' ? 'litverify' : ''}">${title} ${badge[p.status] || ''}${st}</li>`;
   };
   const count = (n) => (n.papers || []).length + (n.children || []).reduce((a, c) => a + count(c), 0);
   const node = (n, dep) => {
@@ -737,8 +750,10 @@ function renderRefs(fresh) {
   const who = (f) => { const p = String(f || '').split(':'); if (p[0] === 'orch') return 'orchestrator'; if (p[0] === 'rq') return (itemById(p[2]) && itemName(itemById(p[2]))) || p[2]; if (p[0] === 'work') { const w = (S.P.works || []).find((x) => x.id === p[2]); return w ? workName(w) : p[2]; } return f || 'you'; };
   const RS = { 'want to read': ['to read', '#6B7280', '#F1F2F4'], reading: ['reading', '#1D4ED8', '#DBEAFE'], skimmed: ['skimmed', '#B45309', '#FEF3C7'], read: ['read', '#15803D', '#DCFCE7'] };
   const rstat = (r) => { const s = RS[r.reading]; return s ? ` <span class="rstat" style="color:${s[1]};background:${s[2]}" title="Status on the Reading Desk">${s[0]}</span>` : ''; };
-  const item = (r, resolved) => `<div class="refrow ${resolved ? 'jdim' : ''}"><div style="flex:1;min-width:0"><div>${rdLink(r)}${rstat(r)}</div>
-      ${r.why ? `<div style="font-size:13px">${esc(r.why)}</div>` : ''}
+  const refHead = (r) => { const claim = r.claim || oneSentence(r.why);
+    if (!r.slug) return rdLink(r);
+    return claim ? `<span class="claim">${esc(claim)}</span> ${citeHTML(r.title, r.slug)}` : citeHTML(r.title, r.slug); };
+  const item = (r, resolved) => `<div class="refrow ${resolved ? 'jdim' : ''}"><div style="flex:1;min-width:0"><div>${refHead(r)}${rstat(r)}</div>
       <div class="hint" style="font-size:11.5px">${r.node ? `<span title="literature-review node">⊂ ${esc(r.node)}</span> · ` : ''}${to(r) ? 'for ' + to(r) + ' · ' : ''}${esc(who(r.from))} · ${esc((r.t || '').slice(0, 10))}${resolved && r.resolved ? ' · resolved ' + esc(r.resolved.slice(0, 10)) : ''}</div></div>
     <span style="display:flex;gap:4px;flex:none">${r.slug || resolved ? `<button class="btn" onclick="resolveRef(${r.id}, ${!resolved})">${resolved ? 'Reopen' : 'Resolve'}</button>` : ''}${r.status === 'failed' ? `<button class="ghost" title="Remove" onclick="delRef(${r.id})">×</button>` : ''}</span></div>`;
   // Two views, each foldable (open/closed remembered while the page is open):
@@ -758,9 +773,9 @@ function renderRefs(fresh) {
     walk(S.lit.root); return out;
   };
   const base = (s) => String(s || '').split('/').pop();
-  const tpLine = (x) => { const p = x.p, who = [p.authors, p.year].filter(Boolean).join(', ');
-    const t_ = p.status === 'lib' && p.slug ? `<a href="http://localhost:8765/#paper=${encodeURIComponent(base(p.slug))}" target="_blank" rel="noopener">${esc(p.title || '')}</a>` : esc(p.title || '');
-    return `<li class="${p.status === 'verify' ? 'litverify' : ''}">${t_}${who ? ` <span class="hint">(${esc(who)})</span>` : ''}${p.status && p.status !== 'lib' ? ` <span class="litbadge ${esc(p.status)}">${esc(p.status)}</span>` : ''} <span class="hint">· ${esc(x.node)}</span>${p.why ? `<div class="hint" style="font-size:12px">${esc(p.why)}</div>` : ''}</li>`; };
+  const tpLine = (x) => { const p = x.p, who = [p.authors, p.year].filter(Boolean).join(', '), claim = p.claim || oneSentence(p.why);
+    const cite = citeHTML(p.title, p.status === 'lib' ? p.slug : '', who);
+    return `<li class="${p.status === 'verify' ? 'litverify' : ''}">${claim ? `<span class="claim">${esc(claim)}</span> ` : ''}${cite}${p.status && p.status !== 'lib' ? ` <span class="litbadge ${esc(p.status)}">${esc(p.status)}</span>` : ''} <span class="hint">· ${esc(x.node)}</span></li>`; };
   const linked = new Set();
   const groups = items.map((r) => {
     const mine = ofRq(r); mine.forEach((x) => linked.add(x.id));

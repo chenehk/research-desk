@@ -90,6 +90,7 @@ References, two owners:
 Top-down   orchestrator  litreview.json   question tree; node {id, question, papers, gap, ours}
 Bottom-up  each RQ/Op    references.json  ref.py add … --rq <self> --section <role> [--node <tree node id>]
            sections: motivation · method · baseline · data · evaluation · related (or own word)
+           every paper: claim = ONE sentence, its main claim for this project; shown first, citation faint after
            ref.py <p> set <id> …  re-files; a paper the tree lacks → fyi to the orchestrator
 Tab: Bottom-up fold per RQ/Op grouped by section; a tree node also lists references pinned to it
 ```

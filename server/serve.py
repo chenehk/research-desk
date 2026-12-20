@@ -187,9 +187,9 @@ class H(BaseHTTPRequestHandler):
                 op, pr = b.get("op", "add"), b["project"]
                 if op == "add":
                     return self.send(200, core.ref_add(pr, b.get("src", ""), b.get("why", ""), b.get("rq"), b.get("work"), b.get("from", ""),
-                                                       b.get("section"), b.get("node")))
+                                                       b.get("section"), b.get("node"), b.get("claim")))
                 if op == "set":
-                    return self.send(200, core.ref_set(pr, b["id"], **{k: b.get(k) for k in ("rq", "work", "section", "node", "why")}))
+                    return self.send(200, core.ref_set(pr, b["id"], **{k: b.get(k) for k in ("rq", "work", "section", "node", "why", "claim")}))
                 if op == "resolve":
                     return self.send(200, core.ref_resolve(pr, b["id"], b.get("on", True)))
                 if op == "delete":
