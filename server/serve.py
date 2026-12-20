@@ -222,6 +222,7 @@ class H(BaseHTTPRequestHandler):
 def main():
     port = int(os.environ.get("DESK_PORT", "8770"))
     threading.Thread(target=core.poller, daemon=True).start()
+    threading.Thread(target=core.send_after_restart, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     print(f"Research Desk on http://localhost:{port}", flush=True)
     srv.serve_forever()

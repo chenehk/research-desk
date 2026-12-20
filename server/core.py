@@ -396,6 +396,24 @@ def jobs_view():
     return {"registered": reg, "ended": ended, "works": {f"{p}/{w}": s for (p, w), s in short.items()}, "doing": doing}
 
 
+AFTER_RESTART = os.path.join(LOCAL, "after_restart.json")  # messages to send once the new server is up
+
+
+def send_after_restart():
+    """Deliver messages queued for 'after the next restart' (e.g. "re-run X now that the server has the new code").
+    Each: {"from": agent key, "to": agent, "text": …, "fyi": bool}. Runs once at startup; the file is removed first."""
+    if not os.path.exists(AFTER_RESTART):
+        return
+    msgs = rjson(AFTER_RESTART, []) or []
+    os.remove(AFTER_RESTART)
+    time.sleep(5)
+    for m in msgs:
+        try:
+            agent_message(m.get("from", "builder"), m["to"], m["text"], fyi=bool(m.get("fyi")))
+        except Exception as e:
+            print("after-restart message failed:", m.get("to"), e, flush=True)
+
+
 def poll_all():
     out = {}
     for cid, c in clusters_cfg().items():
