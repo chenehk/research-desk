@@ -14,7 +14,7 @@
  │     ├── delta ─────► Delta    A40 · A100           (x86_64)
  │     ├── dtai  ─────► DeltaAI  GH200 120GB          (aarch64)
  │     ├── babel ═VPN═► Babel    L40S · A6000 · A100  (x86_64, /data only inside a job)
- │     │                  connect the CMU VPN (Cisco Secure Client) first; jobs keep running if it drops
+ │     │                  CMU VPN + jump through <jump-host> ('andrew'); jobs keep running if it drops
  │     └── psc   ─ ─ ─► PSC      under maintenance
  │
  ├── poller, every 2 min (read-only)

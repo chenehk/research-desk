@@ -42,6 +42,8 @@ you ─┬─ Orchestrator    big picture: plan, RQs/Ops, paper
   `kb.py add` (workers: outbox line `{"to": "kb", …}`); you edit or delete on the Builder page. COMPUTE.md stays separate.
 - Agents name works, RQs and Ops by **short name**, not by id (each prompt gets a glossary). Any id they still
   write shows in chat as a coloured tag with the name (RQ blue, Op teal, work grey; hover = id).
+- **Web**: orchestrators and RQ/Op chats can search the web and read pages (to find and check papers;
+  unverified until the paper confirms it). Workers and compute have no web tools.
 - Each agent is a Claude Code session, run one turn at a time (`claude -p --resume`). Nothing runs on a login node between turns.
 
 ## A project
