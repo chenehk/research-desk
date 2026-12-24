@@ -26,7 +26,7 @@ Kept current by the builder: any change to a folder, repo, sync path or rule upd
  you ── page ──▶ Mac :8770 proxy (adds the token) ══ ssh tunnel ══▶ Delta login ──▶ cpu node :8770
                  tools/remote.py                                                   Research Desk (Slurm job
                  · bridge: Babel ssh (VPN), Terminal logins,                       desk-server, 48 h, next
-                   notifications, Reading Desk API                                 job queued at start)
+                   notifications, Reading Desk API, gh                             job queued at start)
                  · hourly: ~/Readings copy (no PDFs) → Delta                       · orchestrator, RQ/Op chats,
                                                                                      compute, builder, Delta workers
  Delta   commands run on the node itself        DeltaAI  Slurm commands: relay files ⇄ login-node script (dtai_relay.sh)
