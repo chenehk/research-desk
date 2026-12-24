@@ -20,6 +20,28 @@ Kept current by the builder: any change to a folder, repo, sync path or rule upd
 - Every cluster command goes from the Mac over the shared connection. Clusters never talk to each other.
 - Projects and code move between machines only through GitHub.
 
+### Remote mode (opt-in, off by default): the server on Delta
+
+```
+ you ── page ──▶ Mac :8770 proxy (adds the token) ══ ssh tunnel ══▶ Delta login ──▶ cpu node :8770
+                 tools/remote.py                                                   Research Desk (Slurm job
+                 · bridge: Babel ssh (VPN), Terminal logins,                       desk-server, 48 h, next
+                   notifications, Reading Desk API                                 job queued at start)
+                 · hourly: ~/Readings copy (no PDFs) → Delta                       · orchestrator, RQ/Op chats,
+                                                                                     compute, builder, Delta workers
+ Delta   commands run on the node itself        DeltaAI  Slurm commands: relay files ⇄ login-node script (dtai_relay.sh)
+ Babel   through the Mac bridge (needs the Mac on + VPN; else "needs the Mac")      other commands: on the node (/work is shared)
+```
+
+- Switch: `./desk.sh stop` → `python3 tools/migrate.py to-delta` (app + local/ + projects/ + Claude sessions) →
+  compute starts the relay and the server job → `./desk.sh` connects (it no longer starts a Mac server). Back: compute stops
+  the job → `tools/migrate.py to-mac` → `./desk.sh`.
+- The node's port is open to the cluster: every request needs the token (`local/remote_token`, 0600); the proxy and
+  `tools/*.py` send it. Agents use `tools/on.py <cluster> "<cmd>"` instead of ssh.
+- A newer server job takes over through the node file; the old one stops polling, finishes its turns and exits.
+  Restart = the server re-executes itself inside its job. Compute page: **Server** card (node, relay expiry, Reconnect,
+  Restart relay, disconnect).
+
 ## Agents and who talks to whom
 
 ```
@@ -163,6 +185,7 @@ Mac  ~/Projects/research-desk/    (app repo)
 │                 shown on the Compute page) · DECISIONS.md · SETUP.md
 ├── tools/        ask.py rq.py work.py (new, merge) job.py kb.py ref.py move_works.py import_project.py
 │                 publish.py  (builds + pushes the public copy)
+│                 on.py (a command on a cluster, any mode) · remote.py (Mac side of remote mode) · migrate.py
 ├── projects/<p>/ project clones (own repos)
 └── local/        app state, never committed (jobs.json: every work's Slurm jobs; wip.json, hand.json)
 
@@ -171,7 +194,8 @@ Delta + DeltaAI  /path/to/cluster/root/
 ├── espnet-worktrees/<name>/   code, one branch each
 ├── runs/<p>/<id>/             big outputs
 ├── papers/<p>/                old runner, read-only
-└── desk/gpuq/  gpuq-delta/    GPU hold queues
+├── desk/gpuq/  gpuq-delta/    GPU hold queues
+└── desk/  server/{node, app/, logs/} · relay/{in,out,started} · readings/   remote mode only
 
 Babel
 ├── /home/<user>/projects/<p>/  project clones

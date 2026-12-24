@@ -27,6 +27,9 @@ Agents are Claude Code sessions run one turn at a time (`claude -p --resume`): o
 and builder locally; each worker where its work folder is (`work.json` → `agent.where`/`cwd`),
 started over the shared SSH connection. Nothing long-lived runs on a cluster.
 
+Remote mode (opt-in): the server runs in a Delta Slurm job (`DESK_REMOTE=1`); the Mac connects with `./desk.sh`
+(`tools/remote.py`: tunnel, token proxy, Babel bridge); `tools/migrate.py` moves state both ways. See STRUCTURE.md.
+
 Cluster cards: Log in (Terminal.app runs `ssh -fN`, user answers Duo), Terminal and VS Code
 (`vscode://vscode-remote/ssh-remote+<host><path>`) over the shared connection. Work cards link
 their code repo and folder in VS Code. Babel VS Code waits for the gateway job.

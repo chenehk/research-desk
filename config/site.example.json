@@ -5,6 +5,10 @@
  "papers_src": "/path/to/cluster/root/papers",
  "gpuq": {"deltaai": "/path/to/gpuq/bin/gpuq json"},
  "projects_home": {"babel": "/home/<user>"},
+ "remote": {"cluster": "delta", "ssh_host": "delta", "dir": "/path/to/cluster/root/desk",
+            "relay": {"deltaai": "/path/to/cluster/root/desk/relay"},
+            "relay_script": "/path/to/cluster/root/desk/server/app/scripts/delta/dtai_relay.sh",
+            "via_mac": ["babel"], "readings": "/path/to/cluster/root/desk/readings"},
  "public": {"repo": "<github-user>/research-desk", "dir": "/path/to/public-copy", "author": "Name <id+user@users.noreply.github.com>",
             "exclude": ["config/clusters.json", "config/site.json"], "replace": [], "private": []}
 }

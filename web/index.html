@@ -1524,6 +1524,33 @@ function jobsCardHTML() {
     ${open ? `<div class="kv">Held GPUs</div><div class="tblbox">${holdsHTML}</div><div class="kv" style="margin-top:6px">GPU queue</div><div class="tblbox">${gqHTML}</div><div class="kv" style="margin-top:6px">Jobs</div><div class="tblbox jobsbox"><table class="tbl jobs"><tr><th>cluster</th><th>job</th><th>name</th><th>work</th><th>state</th><th>GPUs</th><th>elapsed / limit</th><th>node · start</th></tr>
       ${live.map(row).join('')}${ended.length ? `<tr><td colspan="8" class="kv" style="padding-top:8px">Did not complete (last 24 h, until redone)</td></tr>${ended.map(erow).join('')}` : ''}</table></div>` : ''}</article>`;
 }
+// Remote mode (server in a Slurm job, reached through tools/remote.py's tunnel + proxy on the Mac): where it runs,
+// the DeltaAI relay's expiry (login nodes end processes after 7 days) and the Mac bridge for Babel.
+function serverCardHTML() {
+  if (!S.rsT || Date.now() - S.rsT > 60000) {
+    S.rsT = Date.now();
+    api('/api/remote').then((r) => { S.rs = r; return r && r.remote ? api('/api/remote_mac').catch(() => null) : null; })
+      .then((m) => { S.rsMac = m; if (S.page === 'compute' && $('#mech') && S.rs && S.rs.remote) { const el = $('#mech'), top = el.scrollTop; renderComputeMech(); el.scrollTop = top; } }).catch(() => {});
+  }
+  const r = S.rs; if (!r || !r.remote) return '';
+  const sv = r.server || {}, m = S.rsMac || {}, b = r.bridge || {};
+  const days = (iso) => iso ? Math.round((new Date(iso) - Date.now()) / 864e5 * 10) / 10 : null;
+  const relays = Object.entries(r.relay || {}).map(([cid, x]) => {
+    const d = days(x.expires);
+    return `<div>${esc(cid)} relay: ${x.ok ? `on ${esc(x.node || '')} since ${esc((x.started || '').slice(0, 16).replace('T', ' '))} · expires in <b>${d} d</b>` : `<span class="cpwarn">⚠ ${esc(x.note || 'not running')}</span>`}</div>`;
+  }).join('');
+  const mac = (b.clusters || []).map((c) => `${esc(c)}: ${b.alive ? (Object.values(b.masters || {}).every(Boolean) ? 'through the Mac' : 'Mac connected, log in on its card') : '<span class="cpwarn">⚠ needs the Mac (./desk.sh, VPN)</span>'}`).join(' · ');
+  return `<article class="card"><div class="cphead"><div><b style="font-size:15px">Server</b> <span class="hint">remote mode</span></div>
+    <div style="display:flex;gap:6px"><button class="btn" onclick="remoteAct('reconnect')" title="Re-read the node file and reopen the tunnel">Reconnect</button>${relays ? `<button class="btn" onclick="remoteAct('relay')" title="Start a fresh relay on the login node (the old one stops)">Restart relay</button>` : ''}<button class="btn" onclick="remoteAct('down')" title="Close the tunnel on this Mac; the server keeps running">${IC.off}</button></div></div>
+    <div class="cplines"><div>Runs on <b>${esc(sv.node || '?')}</b> (${esc(r.cluster || '')} job ${esc(sv.job || '?')}, since ${esc((sv.t || '').slice(0, 16).replace('T', ' '))})${r.draining ? ' · <span class="cpwarn">⚠ handing over to a newer job</span>' : ''}</div>
+    ${relays}${mac ? `<div>${mac}</div>` : ''}<div class="hint">This Mac: tunnel ${m.tunnel ? 'up' : 'down'}${m.rd_sync ? ' · Reading Desk copy ' + esc(m.rd_sync) : ''}</div></div></article>`;
+}
+async function remoteAct(what) {
+  if (what === 'down' && !confirm('Disconnect this Mac? The server on Delta keeps running; ./desk.sh reconnects.')) return;
+  try { const r = await api('/api/remote_' + what, {}); if (r && (r.note || r.error)) alert(r.note || r.error); } catch (e) { alert(e); }
+  S.rsT = 0; if (what !== 'down') setTimeout(() => renderComputeMech(), 1500);
+}
+
 function renderComputeMech() {
   const el = $('#mech'); if (!el) return;
   const panels = Object.entries(S.cfg).map(([id, c]) => {
@@ -1566,7 +1593,7 @@ function renderComputeMech() {
   }).join('');
   // the compute agent keeps docs/COMPUTE.md current; render it here (fetched once per visit to this page)
   if (S.computeDoc === undefined) { S.computeDoc = null; api('/api/doc?name=compute').then((d) => { S.computeDoc = (d && d.text) || ''; if (S.page === 'compute' && $('#mech')) renderComputeMech(); }).catch(() => {}); }
-  el.innerHTML = jobsCardHTML() + panels + `<article class="card md docmd" style="max-height:none;padding:18px 22px">${S.computeDoc === null ? '<div class="hint">Loading…</div>' : md(S.computeDoc || 'docs/COMPUTE.md is missing.', '')}</article>`;
+  el.innerHTML = serverCardHTML() + jobsCardHTML() + panels + `<article class="card md docmd" style="max-height:none;padding:18px 22px">${S.computeDoc === null ? '<div class="hint">Loading…</div>' : md(S.computeDoc || 'docs/COMPUTE.md is missing.', '')}</article>`;
 }
 function kbCardHTML(kb) {
   // The shared knowledge base: every agent gets the entries in its scope. Agents add; you edit or delete here.

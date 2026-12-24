@@ -11,6 +11,10 @@ far in this chain). Returns at once; the reply arrives later in the sender's cha
 import json, os, sys, urllib.request, urllib.error
 
 URL = os.environ.get("DESK_URL", "http://127.0.0.1:8770")
+if os.environ.get("DESK_TOKEN"):  # remote mode: the server wants its token on every request
+    _op = urllib.request.build_opener()
+    _op.addheaders = [("X-Desk-Token", os.environ["DESK_TOKEN"])]
+    urllib.request.install_opener(_op)
 
 
 def post(path, body):

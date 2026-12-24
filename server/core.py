@@ -50,6 +50,279 @@ def settings():
     return s
 
 
+# ---------------------------------------------------------------- remote host mode
+#
+# Default: the server runs on the Mac and reaches every cluster over ssh. With DESK_REMOTE=1 it runs in a
+# Slurm job on one cluster (site.json "remote": {"cluster": "delta", "dir": …, "relay": {"dtai": <dir>},
+# "via_mac": ["babel"], "ssh_host": "delta", "readings": <dir>}). There, that cluster's commands run in place,
+# the relay clusters' Slurm commands go through files a login-node script answers (everything else runs
+# in place: /work is shared), and the via_mac clusters go through the Mac (tools/remote.py: tunnel, proxy, bridge).
+
+REMOTE = os.environ.get("DESK_REMOTE") == "1"
+TOKEN_FILE = os.path.join(LOCAL, "remote_token")
+
+
+def remote_cfg():
+    return site().get("remote") or {}
+
+
+def desk_token():
+    """Remote mode: the secret every request must carry (X-Desk-Token). The port is open to the cluster network."""
+    if not REMOTE:
+        return ""
+    try:
+        tok = open(TOKEN_FILE).read().strip()
+    except OSError:
+        tok = ""
+    if not tok:
+        import secrets
+        tok = secrets.token_hex(24)
+        fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.write(fd, tok.encode())
+        os.close(fd)
+    return tok
+
+
+if REMOTE:
+    os.environ["DESK_TOKEN"] = desk_token()  # agents and tools/*.py send it
+
+
+def _cid_of(host):
+    for cid, c in (rjson(os.path.join(CONFIG, "clusters.json"), {}).get("clusters", {}) or {}).items():
+        if host in (cid, c.get("host")):
+            return cid
+    return host
+
+
+def route(host):
+    """How a command for this host runs: "ssh" (Mac mode, or a cluster the remote setup does not list),
+    "local" (the server's own cluster), "relay" (Slurm commands via the relay files) or "mac" (the Mac bridge)."""
+    if not REMOTE:
+        return "ssh", None
+    r, cid = remote_cfg(), _cid_of(host)
+    if cid == r.get("cluster"):
+        return "local", cid
+    if cid in (r.get("relay") or {}):
+        return "relay", cid
+    if cid in (r.get("via_mac") or []):
+        return "mac", cid
+    return "ssh", cid
+
+
+RELAY_VERBS = ("sbatch", "squeue", "sacct", "accounts", "quota", "scancel", "gpuq")
+
+
+def _relay_line(cmd, inp=None):
+    """The one-line relay request for a Slurm command, or None when the command is not one (it then runs in place)."""
+    line = (cmd or "").strip()
+    if inp or not line or "\n" in line or any(s in line for s in (";", "&&", "||", "`", "$(")):
+        return None
+    w = line.split()[0]
+    if w.endswith("/gpuq"):
+        return "gpuq " + line[len(w):].strip()
+    return line if w in RELAY_VERBS else None
+
+
+def relay_state(cid):
+    d = (remote_cfg().get("relay") or {}).get(cid)
+    try:
+        pid, node, started = open(os.path.join(d, "started")).read().split()[:3]
+        st = datetime.fromisoformat(started)
+        age = time.time() - st.timestamp()
+        return {"ok": age < 7 * 86400, "node": node, "started": started,
+                "expires": datetime.fromtimestamp(st.timestamp() + 7 * 86400).isoformat(timespec="minutes")}
+    except (OSError, ValueError, TypeError):
+        return {"ok": False, "note": "relay not running"}
+
+
+def relay_run(cid, line, timeout=60):
+    """Drop a request for the login-node relay and wait for its answer (it looks every ~20 s)."""
+    d = (remote_cfg().get("relay") or {}).get(cid)
+    if not relay_state(cid).get("ok"):
+        return 255, "", f"{cid} relay is not running (Compute page: Restart relay)"
+    rid = uuid.uuid4().hex[:12]
+    tmp = os.path.join(d, "in", rid + ".tmp")
+    with open(tmp, "w") as f:
+        f.write(line + "\n")
+    os.replace(tmp, os.path.join(d, "in", rid + ".cmd"))
+    out = os.path.join(d, "out", rid + ".out")
+    end = time.time() + max(timeout, 90)
+    while time.time() < end:
+        if os.path.exists(out):
+            text = open(out).read()
+            os.remove(out)
+            lines = text.rstrip("\n").split("\n")
+            rc = 1
+            if lines and lines[-1].startswith("rc="):
+                rc = int(lines.pop()[3:] or 1)
+            body = "\n".join(lines) + ("\n" if lines else "")
+            return rc, (body if rc == 0 else ""), ("" if rc == 0 else body)
+        time.sleep(1)
+    return 124, "", "relay timed out"
+
+
+# The Mac bridge: tools/remote.py on the Mac long-polls /api/bridge/take through the tunnel, runs what it gets
+# (ssh to a via_mac cluster, a Terminal login, a notification, a Reading Desk call) and posts the result back.
+BRIDGE = {"q": [], "jobs": {}, "seen": 0.0, "status": {}, "cv": threading.Condition()}
+BRIDGE_OPS = ("ssh", "stream", "login", "terminal", "close", "notify", "rd", "rsync")
+
+
+def bridge_alive():
+    return time.time() - BRIDGE["seen"] < 60
+
+
+def bridge_submit(op, **kw):
+    if op not in BRIDGE_OPS:
+        raise ValueError(op)
+    job = {"id": uuid.uuid4().hex[:12], "op": op, **kw}
+    rec = {"job": job, "done": threading.Event(), "rc": None, "out": "", "err": "", "lines": []}
+    with BRIDGE["cv"]:
+        BRIDGE["jobs"][job["id"]] = rec
+        BRIDGE["q"].append(job)
+        BRIDGE["cv"].notify_all()
+    return rec
+
+
+def bridge_run(op, timeout=60, **kw):
+    if not bridge_alive():
+        return 255, "", "needs the Mac: open the desk on the Mac (./desk.sh) with the VPN connected"
+    rec = bridge_submit(op, timeout=timeout, **kw)
+    ok = rec["done"].wait(timeout + 30)
+    BRIDGE["jobs"].pop(rec["job"]["id"], None)
+    return (rec["rc"], rec["out"], rec["err"]) if ok else (124, "", "the Mac did not answer in time")
+
+
+def bridge_take(status, wait=25):
+    """The Mac asks for work: returns queued jobs (waits up to `wait` s). Its status says which shared ssh
+    connections it has (masters) and which hosts it can reach (reach)."""
+    BRIDGE["seen"] = time.time()
+    BRIDGE["status"] = status or {}
+    with BRIDGE["cv"]:
+        if not BRIDGE["q"]:
+            BRIDGE["cv"].wait(wait)
+        jobs, BRIDGE["q"] = BRIDGE["q"], []
+    BRIDGE["seen"] = time.time()
+    return {"jobs": jobs}
+
+
+def bridge_post(jid, lines=None, rc=None, out="", err=""):
+    rec = BRIDGE["jobs"].get(jid)
+    if not rec:
+        return {"ok": False}
+    with BRIDGE["cv"]:
+        if lines:
+            rec["lines"].extend(lines)
+        if rc is not None:
+            rec.update(rc=rc, out=out or "", err=err or "")
+            rec["done"].set()
+        BRIDGE["cv"].notify_all()
+    return {"ok": True}
+
+
+class BridgeProc:
+    """A Popen-like handle on a long command the Mac runs over ssh (a worker turn on Babel): write the
+    prompt to stdin, close it to start, read stdout lines as the Mac streams them."""
+
+    class _In:
+        def __init__(self, p):
+            self.p, self.buf = p, []
+
+        def write(self, s):
+            self.buf.append(s)
+
+        def close(self):
+            self.p._start("".join(self.buf))
+
+    def __init__(self, host, cmd):
+        self.host, self.cmd, self.rec, self.returncode = host, cmd, None, None
+        self.stdin = BridgeProc._In(self)
+        self.stderr = __import__("io").StringIO()
+
+    def _start(self, inp):
+        if not bridge_alive():
+            raise RuntimeError("needs the Mac: open the desk on the Mac (./desk.sh) with the VPN connected")
+        self.rec = bridge_submit("stream", host=self.host, cmd=self.cmd, inp=inp, timeout=6 * 3600)
+
+    @property
+    def stdout(self):
+        i = 0
+        while True:
+            with BRIDGE["cv"]:
+                while i >= len(self.rec["lines"]) and not self.rec["done"].is_set():
+                    BRIDGE["cv"].wait(30)
+                    if not bridge_alive() and not self.rec["done"].is_set():
+                        self.rec.update(rc=255, err="the Mac bridge went away")
+                        self.rec["done"].set()
+                new = self.rec["lines"][i:]
+                i += len(new)
+                done = self.rec["done"].is_set()
+            for line in new:
+                yield line + "\n"
+            if done and i >= len(self.rec["lines"]):
+                return
+
+    def wait(self):
+        self.rec["done"].wait()
+        self.returncode = self.rec["rc"]
+        self.stderr = __import__("io").StringIO(self.rec["err"] or "")
+        BRIDGE["jobs"].pop(self.rec["job"]["id"], None)
+        return self.returncode
+
+    def terminate(self):
+        pass  # stop_turn kills the remote claude by its pid file; the Mac's ssh then ends
+
+
+def cluster_popen(host, remote):
+    """Start a long command (an agent turn) on a cluster; returns a Popen-like object."""
+    how, cid = route(host)
+    if how in ("local", "relay"):  # relay clusters share /work: the turn runs here
+        return subprocess.Popen(["bash", "-lc", remote], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+    if how == "mac":
+        return BridgeProc(host, remote)
+    return subprocess.Popen(["ssh", "-o", "BatchMode=yes", host, remote], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+DRAIN = {"on": False}
+
+
+def remote_node():
+    """The node file the server job writes: "<node> <jobid> <time>"."""
+    d = remote_cfg().get("dir")
+    try:
+        node, job, t = open(os.path.join(d, "server", "node")).read().split()[:3]
+        return {"node": node, "job": job, "t": t}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def remote_watch():
+    """Remote mode: when a newer server job owns the node file, stop polling and taking turns, finish the
+    running ones, then exit (the newer server has the same files: /work is shared)."""
+    me = os.environ.get("SLURM_JOB_ID", "")
+    while True:
+        time.sleep(20)
+        owner = remote_node().get("job")
+        if me and owner and owner != me:
+            if not DRAIN["on"]:
+                print(f"server job {owner} took over; finishing running turns, then exiting", flush=True)
+            DRAIN["on"] = True
+            if not any(v for k, v in RUNNING.items() if not k.endswith("#queue")):
+                os._exit(0)
+
+
+def remote_status():
+    r = remote_cfg()
+    out = {"remote": REMOTE, "configured": bool(r), "draining": DRAIN["on"]}
+    if REMOTE:
+        out.update(server=remote_node(), me=os.environ.get("SLURM_JOB_ID", ""), cluster=r.get("cluster"),
+                   relay={cid: relay_state(cid) for cid in (r.get("relay") or {})},
+                   bridge={"alive": bridge_alive(), "seen": datetime.fromtimestamp(BRIDGE["seen"]).isoformat(timespec="seconds") if BRIDGE["seen"] else None,
+                           "masters": BRIDGE["status"].get("masters") or {}, "clusters": r.get("via_mac") or []})
+    return out
+
+
 # ---------------------------------------------------------------- ssh
 
 def clusters_cfg():
@@ -57,12 +330,33 @@ def clusters_cfg():
 
 
 def master_ok(host):
+    how, cid = route(host)
+    if how == "local":
+        return True
+    if how == "relay":
+        return relay_state(cid).get("ok", False)
+    if how == "mac":
+        return bool(bridge_alive() and (BRIDGE["status"].get("masters") or {}).get(host))
     r = subprocess.run(["ssh", "-O", "check", host], capture_output=True, text=True)
     return r.returncode == 0
 
 
 def ssh(host, cmd, timeout=60, inp=None):
-    """Run a quick command over the shared connection. Never opens a new login (BatchMode)."""
+    """Run a quick command over the shared connection. Never opens a new login (BatchMode).
+    Remote mode: the server's own cluster runs it here, DeltaAI's Slurm commands go through the relay, Babel through the Mac."""
+    how, cid = route(host)
+    if how == "relay" and not _relay_line(cmd, inp) and re.search(r"\b(squeue|sacct|sbatch|scancel|srun|salloc|sinfo|gpuq)\b", cmd or ""):
+        return 2, "", f"{cid}: only one plain Slurm command at a time goes through the relay (no ; && $( ))"
+    if how == "local" or (how == "relay" and not _relay_line(cmd, inp)):
+        try:
+            r = subprocess.run(["bash", "-lc", cmd], capture_output=True, text=True, timeout=timeout, input=inp)
+            return r.returncode, r.stdout, r.stderr
+        except subprocess.TimeoutExpired:
+            return 124, "", "timed out"
+    if how == "relay":
+        return relay_run(cid, _relay_line(cmd, inp), timeout)
+    if how == "mac":
+        return bridge_run("ssh", host=host, cmd=cmd, inp=inp, timeout=timeout)
     try:
         r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, cmd],
                            capture_output=True, text=True, timeout=timeout, input=inp)
@@ -79,6 +373,11 @@ def reachable(host, ttl=30):
     """Can this Mac open a TCP connection to the cluster's SSH port right now? (Babel needs the CMU VPN.) The real
     host and port come from `ssh -G` (ssh_config aliases, ProxyJump: the first jump host is what must be reachable)."""
     import socket
+    how, cid = route(host)
+    if how in ("local", "relay"):
+        return True
+    if how == "mac":
+        return bool(bridge_alive() and (BRIDGE["status"].get("reach") or {}).get(host))
     hit = _REACH.get(host)
     if hit and time.time() - hit[0] < ttl:
         return hit[1]
@@ -100,6 +399,8 @@ def reachable(host, ttl=30):
 
 
 def unreachable_note(c):
+    if REMOTE and route(c.get("host", ""))[0] == "mac" and not bridge_alive():
+        return "it goes through the Mac: run ./desk.sh on the Mac (with the VPN on)"
     vpn = c.get("vpn")
     return (f"Connect the {vpn} first, then Log in" if vpn else
             f"{c.get('host')} can't be reached from this Mac: check the network or VPN, then Log in")
@@ -116,6 +417,10 @@ def open_login(cid):
     if not c or c.get("disabled"):
         raise ValueError(f"no enabled cluster {cid}")
     host = c["host"]
+    how = route(host)[0]
+    if how in ("local", "relay"):
+        LOGINS[cid] = {"state": "ok", "t": now()}
+        return LOGINS[cid]
     if not master_ok(host) and not reachable(host, ttl=0):
         LOGINS[cid] = {"state": "unreachable", "note": unreachable_note(c), "t": now()}
         return LOGINS[cid]
@@ -128,9 +433,12 @@ def open_login(cid):
     sh = (f"clear; printf '\\033]0;Research Desk: log in to {c.get('name', cid)}\\007'; "
           f"echo 'Research Desk: logging in to {c.get('name', cid)} ({host}). Answer the prompts below.'; "
           f"ssh -fN {host} && echo && echo 'Connected. You can close this window.'; exit")
-    osa = ('tell application "Terminal"\nactivate\ndo script "%s"\nend tell'
-           % sh.replace("\\", "\\\\").replace('"', '\\"'))
-    subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, timeout=20)
+    if how == "mac":
+        bridge_submit("login", host=host, name=c.get("name", cid))
+    else:
+        osa = ('tell application "Terminal"\nactivate\ndo script "%s"\nend tell'
+               % sh.replace("\\", "\\\\").replace('"', '\\"'))
+        subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, timeout=20)
     LOGINS[cid] = {"state": "waiting", "t": now()}
 
     def wait():
@@ -248,6 +556,11 @@ def open_terminal(cid):
     if not c or c.get("disabled"):
         raise ValueError(f"no enabled cluster {cid}")
     host, name = c["host"], c.get("name", cid)
+    if REMOTE:  # the Terminal is on the Mac, which has its own shared connections
+        if not bridge_alive():
+            raise ValueError("the Mac is not connected (run ./desk.sh on the Mac)")
+        bridge_submit("terminal", host=host, name=name)
+        return {"ok": True}
     if not master_ok(host):
         raise ValueError(f"{name} is not connected: log in first")
     warn = "Login node: light commands only." if cid == "babel" else "Login node: keep it under 30 min CPU; heavy work goes through sbatch."
@@ -261,7 +574,9 @@ def open_terminal(cid):
 
 def close_login(cid):
     c = clusters_cfg().get(cid) or {}
-    if c.get("host"):
+    if c.get("host") and route(c["host"])[0] == "mac":
+        bridge_submit("close", host=c["host"])
+    elif c.get("host") and route(c["host"])[0] == "ssh":
         subprocess.run(["ssh", "-O", "exit", c["host"]], capture_output=True, text=True)
     LOGINS.pop(cid, None)
     return poll_all()
@@ -334,7 +649,12 @@ def _array_count(jid):
 
 def _recent_jobs(host):
     """The user's jobs that ended in the last 24 h, from sacct: id, Slurm name, state, whether the user cancelled it."""
-    rc, out, _ = ssh(host, "id -u; sacct -X -n -P -S now-24hours -o JobID,JobName,State,ExitCode,Elapsed,End", timeout=40)
+    sa = "sacct -X -n -P -S now-24hours -o JobID,JobName,State,ExitCode,Elapsed,End"
+    if route(host)[0] == "ssh":
+        rc, out, _ = ssh(host, "id -u; " + sa, timeout=40)
+    else:  # remote mode: same user here (the relay takes one plain command)
+        rc, out, _ = ssh(host, sa, timeout=40)
+        out = f"{os.getuid()}\n" + out
     lines = out.strip().splitlines()
     if rc != 0 or not lines:
         return None
@@ -820,7 +1140,11 @@ def _mark_unread(key, on):
 
 
 def notify(title, text):
-    """macOS notification; quiet no-op elsewhere."""
+    """macOS notification; quiet no-op elsewhere (remote mode: on the Mac, when it is connected)."""
+    if REMOTE:
+        if bridge_alive():
+            bridge_submit("notify", title=title, text=text[:200])
+        return
     try:
         subprocess.Popen(["osascript", "-e", f"display notification {json.dumps(text[:200])} with title {json.dumps(title)}"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -830,6 +1154,9 @@ def notify(title, text):
 
 def poller():
     while True:
+        if DRAIN["on"]:
+            time.sleep(10)
+            continue
         try:
             poll_all()
         except Exception as e:
@@ -1325,6 +1652,9 @@ def request_restart():
         while any(RUNNING.values()):
             time.sleep(1)
         time.sleep(1.5)  # let the last reply reach the page
+        if REMOTE:  # under the Slurm job: replace this process in place (same job, same node, same pid)
+            import sys
+            os.execv(sys.executable, [sys.executable] + sys.argv)
         log = open(os.path.join(LOCAL, "restart.log"), "a")
         subprocess.Popen(["/bin/zsh", os.path.join(APP, "desk.sh"), "restart", "quiet"], cwd=APP,
                          stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
@@ -1400,7 +1730,7 @@ def agent_spec(key):
         proj = rest[0]
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": "orchestrator",
                 "prompt": role_prompt("orchestrator", project=proj, app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit,Write,WebSearch,WebFetch,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit,Write,WebSearch,WebFetch,Bash(ssh:*),Bash(git:*),Bash(ls:*),Bash(python3 tools/*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*),Bash(python3 {APP}/tools/on.py:*)"}
     if kind == "rq":
         proj, rid = rest
         r = rq_get(proj, rid) or {}
@@ -1410,7 +1740,7 @@ def agent_spec(key):
         return {"where": "local", "cwd": os.path.join(PROJECTS, proj), "role": role,
                 "prompt": role_prompt(role, project=proj, rq=rid, question=r.get("question", ""), app=APP) + peer_note(),
                 "tools": f"Read,Grep,Glob,Edit,Write,WebSearch,WebFetch,Bash(ssh:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(ls:*),"
-                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*)"}
+                         f"Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/rq.py:*),Bash(python3 {APP}/tools/work.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*),Bash(python3 {APP}/tools/on.py:*)"}
     if kind == "work":
         proj, wid = rest
         w = rjson(os.path.join(PROJECTS, proj, "works", wid, "work.json"), {})
@@ -1433,7 +1763,7 @@ def agent_spec(key):
                 "tools": "Bash,Read,Edit,Write,Glob,Grep"}
     if kind == "compute":
         return {"where": "local", "cwd": APP, "role": "compute", "prompt": role_prompt("compute", app=APP) + peer_note(),
-                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*),Bash(python3 tools/job.py:*),Bash(python3 tools/ask.py:*),Bash(python3 tools/kb.py:*)"}
+                "tools": f"Read,Grep,Glob,Edit(config/**),Bash(ssh:*),Bash(cat:*),Bash(ls:*),Bash(python3 {APP}/tools/ask.py:*),Bash(python3 {APP}/tools/job.py:*),Bash(python3 {APP}/tools/kb.py:*),Bash(python3 {APP}/tools/ref.py:*),Bash(python3 tools/job.py:*),Bash(python3 tools/ask.py:*),Bash(python3 tools/kb.py:*),Bash(python3 {APP}/tools/on.py:*),Bash(python3 tools/on.py:*)"}
     if kind == "builder":
         return {"where": "local", "cwd": APP, "role": "builder", "prompt": role_prompt("builder", app=APP) + peer_note(),
                 "tools": "Read,Grep,Glob,Edit,Write,Bash"}
@@ -1448,7 +1778,7 @@ def agent_spec(key):
 # Reading Desk files it (a few minutes), then the app tags it and fills slug/title. The user resolves an
 # entry once read and digested; resolved ones fold on the References tab.
 
-READINGS = os.path.expanduser("~/Readings")
+READINGS = (remote_cfg().get("readings") or os.path.expanduser("~/Readings")) if REMOTE else os.path.expanduser("~/Readings")
 RD_URL = "http://127.0.0.1:8765"
 RD_PAPERS = os.path.join(READINGS, "_desk", "local", "db", "papers")
 
@@ -1497,8 +1827,13 @@ def reading_tag(proj):
 
 
 def _rd(path, body=None):
-    """Call the Reading Desk's API with its per-run token (read from its page)."""
+    """Call the Reading Desk's API with its per-run token (read from its page). Remote mode: the Mac makes the call."""
     import urllib.request
+    if REMOTE:
+        rc, out, err = bridge_run("rd", path=path, body=body, timeout=40)
+        if rc != 0:
+            raise RuntimeError(err or "the Reading Desk is on the Mac and the Mac is not connected")
+        return json.loads(out or "{}")
     html = urllib.request.urlopen(RD_URL + "/", timeout=10).read().decode("utf-8", "replace")
     m = re.search(r"__DESK_TOKEN=(\"[^\"]+\")", html)
     if not m:
@@ -1833,8 +2168,24 @@ def _with_naming(spec_fn):
         rid = parts[2] if parts[0] == "rq" and len(parts) > 2 else None
         rd = reading_note(proj, rid) if proj and parts[0] in ("orch", "rq") else ""
         spec["prompt"] = spec["prompt"] + naming_note(proj) + rd + (ref_note(proj) + PLAN_NOTE if proj else "") + kb_note(key)
+        if REMOTE and spec.get("where") == "local":
+            spec["prompt"] += remote_note()
         return spec
     return inner
+
+
+def remote_note():
+    r = remote_cfg()
+    home = r.get("cluster", "delta")
+    return (f"\n\n## Where this app runs\nResearch Desk runs on a {home} compute node (remote mode), not on the Mac. You are "
+            f"on that node: {home}'s files are local (no `ssh {home}`; compute nodes can't ssh to login nodes). For any cluster "
+            f"command use `python3 {APP}/tools/on.py <cluster> \"<command>\"` ({home}: runs here; "
+            + ", ".join(f"{c}: one plain Slurm command at a time ({', '.join(RELAY_VERBS)}) through the login-node relay, "
+                        "answered within ~20 s; its files are under the shared /work, read them here" for c in (r.get("relay") or {}))
+            + "".join(f"; {c}: through the user's Mac, only while it is connected (VPN)" for c in (r.get("via_mac") or []))
+            + "). The app's API needs the header `X-Desk-Token: $DESK_TOKEN` (the tools/*.py scripts send it), e.g. "
+              "`curl -s -X POST -H \"X-Desk-Token: $DESK_TOKEN\" localhost:8770/api/restart`. The Reading Desk library here is a "
+              "read-only copy the Mac refreshes; its API goes through the Mac.\n")
 
 
 agent_spec = _with_naming(agent_spec)
@@ -1904,6 +2255,8 @@ def user_active(key):
 def agent_send(key, text, attachments=None, auto=False, frm=None, depth=0, is_reply=False, origin=None):
     """Start a turn for agent `key`. frm: the agent that sent this (None = the user); its final reply
     is routed back to frm once (is_reply marks that return trip, which is not routed again)."""
+    if DRAIN["on"]:
+        raise RuntimeError("this server is handing over to a newer server job: reload the page in a minute")
     with _lock:
         if RUNNING.get(key):
             chat_append(key, {"t": now(), "role": "system", "text": "Agent is busy; message queued after the current turn."})
@@ -2126,8 +2479,7 @@ def _run_turn(key, text, attachments, frm=None, depth=0, is_reply=False, auto=Fa
                 if not gj:
                     raise RuntimeError(f"no running session on {spec['where']}: log in to it on the Compute page first")
                 remote = f"srun --jobid {gj} --overlap --ntasks=1 bash -lc {shlex.quote(remote)}"
-            proc = subprocess.Popen(["ssh", "-o", "BatchMode=yes", host, remote], stdin=subprocess.PIPE,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            proc = cluster_popen(host, remote)
             PROCS[key] = {"proc": proc, "host": host, "pidf": pidf,
                           "gj": gateway_job(spec["where"]) if (clusters_cfg().get(spec["where"]) or {}).get("gateway") else None}
         proc.stdin.write(prompt)
@@ -2408,7 +2760,11 @@ def pull_artifacts(proj, wid):
         return False
     dest = os.path.join(PROJECTS, proj, "works", wid, "artifacts")
     os.makedirs(dest, exist_ok=True)
-    r = subprocess.run(["rsync", "-a", "--delete", f"--max-size={ARTIFACT_MAX}", f"{host}:{folder.rstrip('/')}/artifacts/", dest + "/"],
+    how = route(host)[0]
+    if how == "mac":
+        return False  # remote mode: Babel artifacts stay on Babel (the Mac can't write here)
+    src = (f"{host}:" if how == "ssh" else "") + f"{folder.rstrip('/')}/artifacts/"
+    r = subprocess.run(["rsync", "-a", "--delete", f"--max-size={ARTIFACT_MAX}", src, dest + "/"],
                        capture_output=True, text=True, timeout=600)
     return r.returncode == 0
 

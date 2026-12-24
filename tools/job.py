@@ -13,6 +13,10 @@ done: only when the job's end was already checked and reported to the worker (e.
 import json, os, sys, urllib.request, urllib.error
 
 URL = os.environ.get("DESK_URL", "http://127.0.0.1:8770")
+if os.environ.get("DESK_TOKEN"):  # remote mode: the server wants its token on every request
+    _op = urllib.request.build_opener()
+    _op.addheaders = [("X-Desk-Token", os.environ["DESK_TOKEN"])]
+    urllib.request.install_opener(_op)
 
 
 def call(path, body=None):

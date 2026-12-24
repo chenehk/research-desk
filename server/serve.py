@@ -2,6 +2,8 @@
 """Research Desk: local project manager for research across clusters.
 
     python3 server/serve.py          (DESK_PORT, default 8770; binds 127.0.0.1)
+    DESK_REMOTE=1 python3 server/serve.py --host 0.0.0.0 --port 8770
+                                     remote mode, in a Slurm job: every request needs X-Desk-Token (local/remote_token)
 
 Serves web/index.html and a small JSON API. A background thread polls the clusters over the
 shared SSH connections and wakes a work's agent when one of its Slurm jobs ends.
@@ -76,7 +78,20 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def authorized(self):
+        """Remote mode: the port is open to the whole cluster network, so every request carries the token
+        (the Mac's proxy adds it; agents and tools send $DESK_TOKEN)."""
+        if not core.REMOTE:
+            return True
+        import hmac
+        if hmac.compare_digest(self.headers.get("X-Desk-Token", ""), core.desk_token()):
+            return True
+        self.send(403, {"error": "token required"})
+        return False
+
     def do_GET(self):
+        if not self.authorized():
+            return
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = u.path
@@ -90,6 +105,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, open(os.path.join(WEB, "index.html"), "rb").read(), "text/html; charset=utf-8")
             if p == "/api/projects":
                 return self.send(200, core.list_projects())
+            if p == "/api/remote":
+                return self.send(200, core.remote_status())
             if p == "/api/doc":
                 return self.send(200, {"text": core.doc(q.get("name", ""))})
             if p == "/api/repos":
@@ -142,9 +159,22 @@ class H(BaseHTTPRequestHandler):
             return self.send(500, {"error": str(e)})
 
     def do_POST(self):
+        if not self.authorized():
+            return
         p = urlparse(self.path).path
         try:
             b = self.body()
+            if p == "/api/bridge/take":
+                return self.send(200, core.bridge_take(b.get("status"), min(int(b.get("wait", 25)), 50)))
+            if p == "/api/bridge/post":
+                return self.send(200, core.bridge_post(b["id"], b.get("lines"), b.get("rc"), b.get("out", ""), b.get("err", "")))
+            if p == "/api/on":
+                cc = core.clusters_cfg()
+                c = cc.get(b["cluster"]) or next((v for v in cc.values() if v.get("host") == b["cluster"]), {})
+                if not c.get("host") or c.get("disabled"):
+                    return self.send(200, {"error": f"no enabled cluster {b['cluster']}"})
+                rc, out, err = core.ssh(c["host"], b["cmd"], timeout=min(int(b.get("timeout", 60)), 600))
+                return self.send(200, {"rc": rc, "out": out, "err": err})
             if p == "/api/chat":
                 return self.send(200, core.agent_send(b["key"], b["text"], b.get("attachments")))
             if p == "/api/results":
@@ -220,11 +250,28 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
-    port = int(os.environ.get("DESK_PORT", "8770"))
+    import argparse, time
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("DESK_PORT", "8770")))
+    a = ap.parse_args()
+    if a.host not in ("127.0.0.1", "localhost") and not core.REMOTE:
+        sys.exit("binding beyond localhost needs remote mode (DESK_REMOTE=1), which requires the token")
+    os.environ["DESK_PORT"] = str(a.port)
+    for i in range(120):  # remote mode: a previous server on this node may still be finishing its turns
+        try:
+            srv = ThreadingHTTPServer((a.host, a.port), H)
+            break
+        except OSError as e:
+            if not core.REMOTE or i == 119:
+                raise
+            print(f"port {a.port} busy ({e}); retrying in 15 s", flush=True)
+            time.sleep(15)
     threading.Thread(target=core.poller, daemon=True).start()
     threading.Thread(target=core.send_after_restart, daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
-    print(f"Research Desk on http://localhost:{port}", flush=True)
+    if core.REMOTE:
+        threading.Thread(target=core.remote_watch, daemon=True).start()
+    print(f"Research Desk on http://{a.host}:{a.port}" + (" (remote mode)" if core.REMOTE else ""), flush=True)
     srv.serve_forever()
 
 
