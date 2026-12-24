@@ -164,7 +164,16 @@ def relay_run(cid, line, timeout=60):
 # The Mac bridge: tools/remote.py on the Mac long-polls /api/bridge/take through the tunnel, runs what it gets
 # (ssh to a via_mac cluster, a Terminal login, a notification, a Reading Desk call) and posts the result back.
 BRIDGE = {"q": [], "jobs": {}, "seen": 0.0, "status": {}, "cv": threading.Condition()}
-BRIDGE_OPS = ("ssh", "stream", "login", "terminal", "close", "notify", "rd", "rsync")
+BRIDGE_OPS = ("ssh", "stream", "login", "terminal", "close", "notify", "rd", "rsync", "gh")
+
+
+def gh(args, timeout=60):
+    """Run the GitHub CLI: here on the Mac; in remote mode on the Mac through the bridge (gh is not on Delta).
+    The bridge runs only `repo create <name> --private` and `pr list …`. Returns (rc, out, err)."""
+    if REMOTE:
+        return bridge_run("gh", args=list(args), timeout=timeout)
+    r = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
+    return r.returncode, r.stdout, r.stderr
 
 
 def bridge_alive():
@@ -3063,10 +3072,20 @@ def create_project(name, title, sections=None):
         steps.append("git repo made")
     repo = f"{GH_OWNER}/rd-{name}"
     if not _g(path, "remote", "get-url", "origin")[1].startswith("git@"):
-        r = subprocess.run(["gh", "repo", "create", repo, "--private", "--source", path, "--remote", "origin", "--push"],
-                           capture_output=True, text=True, timeout=120)
-        if r.returncode != 0:
-            raise RuntimeError(f"gh repo create {repo} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        if REMOTE:  # the Mac makes the empty repo; this node pushes over ssh
+            rc, out, err = gh(["repo", "create", repo, "--private"], timeout=120)
+            if rc != 0:
+                raise RuntimeError(f"gh repo create {repo} failed: {(err or out).strip()[:300]}")
+            _g(path, "remote", "add", "origin", f"git@github.com:{repo}.git")
+            _g(path, "remote", "set-url", "origin", f"git@github.com:{repo}.git")  # if an origin was there already
+            rc, out = _g(path, "push", "-q", "-u", "origin", "HEAD:main")
+            if rc != 0:
+                raise RuntimeError(f"push to {repo} failed: {out[:300]}")
+        else:
+            r = subprocess.run(["gh", "repo", "create", repo, "--private", "--source", path, "--remote", "origin", "--push"],
+                               capture_output=True, text=True, timeout=120)
+            if r.returncode != 0:
+                raise RuntimeError(f"gh repo create {repo} failed: {(r.stderr or r.stdout).strip()[:300]}")
         _g(path, "remote", "set-url", "origin", f"git@github.com:{repo}.git")
         _g(path, "branch", "-q", "--set-upstream-to", "origin/main")
         steps.append(f"GitHub repo {repo} made (private) and pushed")
@@ -3139,12 +3158,12 @@ def espnet_push_check(host, repo, branch):
     if rc != 0 or ESPNET_ORIGIN not in url:
         return {"ok": False, "why": f"origin is not {ESPNET_ORIGIN}: {url.strip()}"}
     try:
-        r = subprocess.run(["gh", "pr", "list", "-R", ESPNET_UPSTREAM, "--head", branch, "--state", "open",
-                            "--json", "number,url,headRepositoryOwner"], capture_output=True, text=True, timeout=30)
-        prs = [p for p in json.loads(r.stdout or "[]") if (p.get("headRepositoryOwner") or {}).get("login") == GH_OWNER]
+        grc, gout, _ = gh(["pr", "list", "-R", ESPNET_UPSTREAM, "--head", branch, "--state", "open",
+                           "--json", "number,url,headRepositoryOwner"], timeout=30)
+        prs = [p for p in json.loads(gout or "[]") if (p.get("headRepositoryOwner") or {}).get("login") == GH_OWNER]
     except Exception as e:
         return {"ok": False, "why": f"could not check for open PRs ({e}); holding the push"}
-    if r.returncode != 0:
+    if grc != 0:
         return {"ok": False, "why": "could not check for open PRs (gh not logged in?); holding the push"}
     if prs:
         return {"ok": False, "why": f"PR #{prs[0]['number']} is open from {branch}: needs your OK", "pr": prs[0]["url"]}

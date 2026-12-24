@@ -1,6 +1,6 @@
 ### How compute works
 
-*Kept up to date by the compute agent. Last change: 2026-12-18 (Babel needs the CMU VPN from 12-19).*
+*Kept up to date by the compute agent. Last change: 2026-12-24 (remote mode: server job on Delta + DeltaAI relay).*
 
 "GPUs available" on a card = free GPUs in your running holds + what ONE interactive job could get now
 (the best single interactive partition, 0 if you already have an interactive job).
@@ -27,6 +27,23 @@
 - The connection stays up as long as the Mac is awake and online. Lid closed (without `./desk.sh lid on`)
   or no internet for >3 min drops it: the card says "not connected", click **Log in**.
 - Jobs and holds keep running on the clusters while the Mac is offline.
+
+**Remote mode (opt-in): the server runs on Delta, the Mac only connects.**
+
+```
+ Mac: ./desk.sh ── tunnel on the shared delta connection ──► Delta compute node (CPU job, 2 cores, 48 h)
+   │                                                           ├─ Research Desk server + agent turns
+   │                                                           ├─ Delta Slurm: local
+   │                                                           └─ DeltaAI: request files on /work ─┐
+   └─ Babel bridge (needs the Mac + CMU VPN)                                                      │
+                                    Delta login node: relay (polls every 3 s) ──ssh──► DeltaAI ◄──┘
+```
+
+- Server job: `scripts/delta/desk_server.sbatch` (cpu, `<allocation>-delta-cpu`). At start it queues its successor
+  for 24 h later; the newer job takes over the node file and the older one finishes its turns and exits.
+- Relay: `scripts/delta/dtai_relay.sh` on the Delta login node, only `sbatch squeue sacct scancel(own)
+  accounts quota gpuq`. Login nodes stop processes after 7 days: restart it weekly (Server card button).
+- Compute nodes can't ssh to any login node, hence the relay. Babel works only while the Mac is on the VPN.
 
 #### 2. Where a job goes
 

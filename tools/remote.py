@@ -223,6 +223,13 @@ def handle(job):
             subprocess.run(["ssh", "-O", "exit", host], capture_output=True, timeout=20)
         elif op == "notify":
             core.notify(job.get("title", "Research Desk"), job.get("text", ""))
+        elif op == "gh":  # only these two shapes: an empty private repo, or a read-only PR list
+            g = [str(x) for x in job.get("args") or []]
+            ok = (g[:2] == ["repo", "create"] and len(g) == 4 and g[3] == "--private") or g[:2] == ["pr", "list"]
+            if not ok:
+                raise ValueError("gh: only `repo create <name> --private` and `pr list …`")
+            r = subprocess.run(["gh", *g], capture_output=True, text=True, timeout=job.get("timeout", 60))
+            return api("/api/bridge/post", {"id": jid, "rc": r.returncode, "out": r.stdout, "err": r.stderr})
         elif op == "rd":
             return api("/api/bridge/post", {"id": jid, "rc": 0, "out": json.dumps(core._rd(job["path"], job.get("body")))})
         else:
